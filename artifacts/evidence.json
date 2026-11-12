@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "runId": "pass-2",
+  "captures": [
+    {
+      "mode": "desktop",
+      "state": "menu",
+      "report": "artifacts/pass-2/desktop-menu.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "drop",
+      "report": "artifacts/pass-2/desktop-drop.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "active-play",
+      "report": "artifacts/pass-2/desktop-active-play.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "combat",
+      "report": "artifacts/pass-2/desktop-combat.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "late-zone",
+      "report": "artifacts/pass-2/desktop-late-zone.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "victory",
+      "report": "artifacts/pass-2/desktop-victory.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "defeat",
+      "report": "artifacts/pass-2/desktop-defeat.json"
+    }
+  ],
+  "artifacts": [
+    "public/models/character.glb",
+    "public/models/character-anims.bin",
+    "public/models/toyota-high.glb",
+    "artifacts/wall-test.json",
+    "artifacts/design.md"
+  ]
+}

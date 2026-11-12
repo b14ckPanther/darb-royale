@@ -1,0 +1,125 @@
+# Darb Royale — progress log
+
+Re-read this file whenever work resumes.
+
+## Intent and constraints (from the brief)
+
+- Original browser battle royale on Darb Island. One ~250 m district, 6–8 enterable project buildings,
+  streets, cover, waterfront. Player drops unarmed, loots, fights 12 bots, zone shrinks to a random building.
+- Night, dark green palette, gold light. Energy weapons, no blood, eliminations dissolve into gold light.
+- Rapier for everything: character controller on foot, vehicle controller for the Toyota, shots are physics raycasts.
+- Every wall/prop gets a collider generated from its mesh at load. Automated wall test must pass after every phase.
+- Only the user's two models (character + Toyota, plus the character animation file) and CC0 assets. No paid APIs.
+- No code copied from MyPortfolio. Only model/animation files were copied.
+- Unattended single run: no questions, finish all 8 phases, then the stretch list.
+
+## Decisions
+
+- Stack: Vite + TypeScript + three 0.187 + @dimforge/rapier3d-compat 0.21 + pmndrs `postprocessing`.
+- Dev server: http://127.0.0.1:5188 (`npm run dev`). Production preview: http://127.0.0.1:4188.
+- Player model: `public/models/character.glb` (copied from MyPortfolio `owner.glb`, 52-bone rig, no clips inside).
+- Animations: `public/models/character-anims.bin` (copied `visitor-anims.bin`). Custom "VANM" container, decoded by
+  our own loader (`src/entities/vanm.ts`), format reverse-engineered from the bytes:
+  `VANM` + u16 version + u16 pad + u32 jsonLen + JSON {bones[18], clips[{name,fps,frames,meta,curves}]},
+  then for every clip `frames × 57 int16` (hip xyz /4096 m, then 18 quats as smallest-three:
+  a=(va<<1)|bit0, b=(vb<<1)|bit1, c=vc, scale 0.7071/16383, dropped index = bit0|bit1<<1),
+  then 4-byte align, then float32 root-motion curves. Hip height retargeted ×(0.9856/0.9129) for the owner rig.
+- No crouch/aim/strafe clips exist, so crouch = hip drop + leg IK, aiming = spine twist + two-bone arm IK onto the weapon.
+- Bots reuse the character rig (animations fit) but wear procedural masked helmets/armor with per-bot accent light.
+- Toyota: `toyota-high.glb` near, `toyota-low.glb` for collider hull + far LOD, `toyota-interior.glb` for first person.
+- No generation API keys are set (and paid APIs are forbidden), so art is procedural + CC0 PBR textures.
+- Collision test compares the render meshes (three.js raycasts) against the physics world, so a wall with a
+  missing collider is caught, not just tunnelling.
+
+## Phases
+
+- [x] 1. Movement, both cameras, collision, wall test passing (verified: `npm run test:walls` PASS, scripted play run 5.0 / sprint 7.4 m/s, jump apex 1.2 m, vault, crouch, swim, FP/TP)
+- [x] 2. Weapons, looting, shooting feel (verified: `tests/p2-play.mjs` picks up/fires/reloads/heals/opens cache; wall test PASS through `Game.fireRay`)
+- [x] 3. Bots and full match loop (verified: `tests/match-sim.mjs` bot-only matches end with one survivor in 3–5 min, kills spread out, mostly weapon kills; `tests/real-input.mjs` real mouse+keyboard menu→drop→play→pause→death→restart (18 ms); wall test PASS)
+- [x] 4. District: all 8 bespoke buildings (p1–p8) PASS building-check (collision + bot nav), lit signs from projects.ts, rain/mist, plaza beacon landmark, warmer lamps
+- [x] 5. HUD, menus, audio — built; `tests/audio-test.mjs` PASS (context running, all four buses carry signal, 29 distinct sounds triggered in a match, master peak 0.77). Big map on M wired. Still to do: capture set for HUD states once all buildings are in.
+- [x] 6. Toyota: enter, exit, drive, collide (verified: `node tests/drive-test.mjs` PASS — 0-50 km/h 2.6 s, top ~85, brakes 83→0 in 22 m, turns, reverses, exits; wall test drive probes: 1486 runs / 10.6 km flat out at every building and prop, PASS)
+- [x] 7. Visual polish pass (scorecard in `artifacts/final-evidence.md`: every category >= 2, self-scored average 2.2)
+- [x] 8. Performance pass (`tests/perf-test.mjs`: 60 fps locked in drop/street/brawl/interior/driving at 1x and at a 2268x1473 retina canvas; 160-350 fps with vsync off on this M5 Pro)
+- [x] Stretch (done early while workers build): bot variety = 4 personas × skill spread (done in phase 3); more weapons = Needle SMG + Sunburst Launcher enabled in loot (`tests/weapons-test.mjs` PASS, 5 weapons); destructible props = crates/barrels/pallets break and are restored on restart; final-kill replay = `src/game/replay.ts` (`tests/replay-test.mjs` PASS); gamepad = `tests/gamepad-test.mjs` PASS with a simulated pad (never tried with a physical controller)
+
+## Current status
+
+Phases 1–3 and 6 done. Phase 4 in progress. Session restarted 2026-11-12 05:49 (dev server had to be restarted: `npm run dev` in background). Buildings p1, p2, p5, p6 exist and PASS building-check. Two NEW workers (started 05:55) are authoring p3+p4 and p7+p8; brief now lives in `docs/building-brief.md`. Rain/mist done (`src/world/weather.ts`).
+
+## User feedback during the run (2026-11-11 evening)
+
+- "replace the crouch animation with one you make ... it's so bad" → done: `CharacterRig.applyCrouch` is a fully
+  procedural crouch pose + IK stepping gait (the portfolio clip set never had a crouch; the old one was my hip-drop).
+- "improve the moving ... it keeps moving and freezing in place" → real bug, fixed in `Motor.step`: on the ground the
+  capsule is no longer pressed down each step (that made Rapier's controller return blocked/zero moves ~1/3 of steps).
+  Now: no downward velocity while grounded, controller snap disabled, a narrow ball probe + capsule-limited follow keeps
+  the feet down, and walls only remove the velocity component pointing into them. `node tests/smoothness-test.mjs`
+  samples every physics step and fails on stalls. Keep that test green.
+
+## Findings worth remembering
+
+- Rapier kinematic bodies: `setNextKinematicTranslation` from the previous step overrides a later `setTranslation`.
+  `Motor.teleport` sets both plus the collider translation.
+- Rapier's character controller can, in degenerate contacts (capsule exactly over the centre of a huge cuboid),
+  snap ~0.18 m INTO the surface. `Motor.step` has a safety net: if the result overlaps level geometry it redoes the
+  move without snap/autostep, else stays put. The wall test reports how often it triggers.
+- Kit rule: a part flagged `solid:false` only skips its collider when it is <= 3.5 cm thin (paint, glow strips).
+  Anything thicker gets a collider, otherwise shots graze past trims (found by the wall test).
+- Shots/camera/LOS filters must include the BOUNDARY group or the containment field is see/shoot-through.
+- Headless Chromium uses the real GPU here (`--use-angle=metal`, Apple M5 Pro), so fps numbers from tests are real.
+- Test tooling: `tests/shot.mjs` (screenshots, `SHOTS` env for sequences, `look()/free()` helper cameras),
+  `tests/eval.mjs` (evaluate JS in the game), `tests/p1-play.mjs` (scripted movement), `tests/wall-test.mjs`.
+  Scripted input: `game.input.script = {...}` (held) and `game.input.scriptOnce = {...}` (one frame).
+
+- GLSL `pow(x, n)` with x slightly negative (interpolated UVs) gives NaN, and one NaN pixel blacks out the whole
+  frame through the bloom mip chain. Always clamp the base. (Cost an hour in phase 2.)
+- Third-person shots: crosshair ray finds the aim point, the damaging ray goes from the character's eye to it.
+- The clip set has no aim/crouch poses: weapon hold = two-bone arm IK + wrist orientation (`HAND_GRIP_Q`).
+- Visual debt noted for phases 4/7: scene too uniformly green, lamps need warmer/stronger pools, buildings are
+  placeholders, FP weapon model chunky, sandbox targets are plain clones of the player.
+
+- Nav grid (`src/game/nav.ts`, 1.25 m cells from physics) must probe ground from y=2.3, not from above door lintels,
+  or doorways read as blocked. Cells not connected to the street network are dropped (bots never get sent there).
+- Bots: out-of-ammo counts as unarmed; unreachable loot/caches are blacklisted per bot; opening 34 s of a match bots only
+  react to threats within 16 m (stops a first-minute massacre); landing spots use farthest-point sampling.
+- Pointer lock does not work in Playwright's headless shell; `launch({ fullBrowser: true })` (channel chromium) does.
+- Test states for captures: `__THREE_GAME_TEST_HOOKS__.setState('menu'|'drop'|'active-play'|'combat'|'late-zone'|'victory'|'defeat'|'sandbox')`.
+  `game.fastForward(seconds)` simulates without rendering. `?only=N` builds a single building; `?sandbox` = firing range.
+- Building authoring: each project building is `src/world/buildings/pN.ts` exporting `build` (loaded with import.meta.glob,
+  falls back to the placeholder). `node tests/building-check.mjs N` = collision suite + bot-nav audit + 6 screenshots.
+  Entrance side is local +Z; rotations in `BUILDING_ROT`. Signs are generated from `src/config/projects.ts`.
+- Toyota (`src/entities/vehicle.ts`): model is Z-up centimetres nose -Y → converted to metres, Y-up, nose -Z at load;
+  wheels are split out of the merged meshes by a cylinder test so they spin/steer; chassis collider = convex hull of the
+  body vertices (clamped to 0.19 m clearance); Rapier DynamicRayCastVehicleController with forward axis Z (index 2),
+  forward thrust = negative engine force. Character capsules do NOT collide with the car in the solver (kinematic capsule
+  would stop it dead); run-overs are handled in `Vehicle.fixed`. Bots' LOS ignores the car the target sits in.
+- Drive probes live in `src/test/driveSuite.ts` (20 pooled test cars, TESTER group).
+- The wall test now starts "inside → out" probes on every floor level it can find (roof, mezzanines, ground).
+
+## Delegated work
+
+- CC0 textures: done, 14 ambientCG sets in `public/textures`, credits in `artifacts/texture-credits.md`.
+- Buildings: p1,p2,p5,p6 done by earlier workers (they died twice on API errors). p3+p4 and p7+p8 with two new workers.
+  If a worker dies again, check which files exist/pass with `node tests/building-check.mjs N --no-shots` and re-spawn only for
+  the missing ones (or write them myself). When they report: run
+  `building-check` for all 8 myself, look at the screenshots, run full wall test + match sim, then critique/polish.
+- Synth audio engine: done, `src/audio/` (54 SFX, beds, generative music). Numerically checked only, not listened to.
+
+## Test suite (all in `tests/`, dev server must be running)
+
+Also: autoplay (autoplayer plays whole matches through real intents), perf-test [quality] [--uncapped],
+`node scripts/inspect-threejs-canvas.mjs --manifest artifacts/evidence.json --url http://127.0.0.1:5188 --seed 42`.
+Tests block Vite's HMR websocket (workers editing files used to reload pages mid-test). `window.__DARB__.api` exposes
+modules to tests so they also run against the production preview (http://127.0.0.1:4188, `npm run build && npm run preview`).
+
+wall-test (collision, `--self-check`), smoothness-test, drive-test, weapons-test, gamepad-test, audio-test, replay-test,
+real-input (full Chromium), match-sim N seed, building-check N, p1-play / p2-play (older scripted plays; p1 needs `?sandbox`).
+
+## Status: complete (2026-11-12 ~08:50)
+
+`npm test` all green on the finished district; evidence pass-2 captured and checked; production build tested through the
+preview server (real-input, edge-cases, smoothness, drive, weapons, wall test, perf). Final report delivered.
+Not done / open: nothing committed to git; audio never listened to by a person; gamepad only simulated; independent code
+review never completed (usage limits) and was replaced by `tests/edge-cases.mjs`; project names are still placeholders
+(user asked whether they were from their GitHub — they are not; offered to fill them in).
