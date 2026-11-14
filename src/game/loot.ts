@@ -4,6 +4,8 @@ import type { Combatant } from '../entities/combatant';
 import { AMMO_INFO, makeWeapon, WEAPONS, type AmmoType, type WeaponId, type WeaponInst } from './weapons';
 import type { LootSpot } from '../world/kit';
 import { PAL } from '../world/materials';
+import { PROJECTS } from '../config/projects';
+import { logoMat } from '../world/brand';
 
 export type LootItem =
   | { kind: 'weapon'; weapon: WeaponInst }
@@ -295,12 +297,26 @@ export class LootSystem {
   // ---------------------------------------------------------------- caches (best loot, inside buildings)
 
   private addCache(pos: THREE.Vector3, building: number) {
-    // The chest body (and its collider) belongs to the building; this is only the brass lid shell on top of it.
+    // The chest body (and its collider) belongs to the building; this is only the lid shell on top of it.
+    // Each cache is themed to its project: lid light in the project's colour, its mark on the lid.
+    const proj = PROJECTS[building];
+    const accent = proj?.accent ?? PAL.gold;
     const lid = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.18, 0.86), itemMats.brass);
     lid.position.set(pos.x, pos.y + 0.79, pos.z);
     lid.castShadow = true;
     lid.name = 'fx:cache-lid';
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.04, 0.6), glowOf(PAL.gold));
+    const band = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.05, 0.88), glowOf(accent));
+    band.position.y = -0.02;
+    band.name = 'fx:cache-band';
+    lid.add(band);
+    if (proj) {
+      const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), logoMat(proj.images.logo, 1.8));
+      mark.rotation.x = -Math.PI / 2;
+      mark.position.y = 0.095;
+      mark.name = 'fx:cache-mark';
+      lid.add(mark);
+    }
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.04, 0.6), glowOf(accent));
     glow.position.set(pos.x, pos.y + 0.87, pos.z);
     glow.name = 'fx:cache-glow';
     glow.visible = false;
@@ -316,7 +332,9 @@ export class LootSystem {
     const rng = this.game.rng;
     const top = c.pos.clone();
     top.y += 0.9;
-    const id = this.rollWeapon(2);
+    // each project's cache always holds its signature weapon, gilded
+    const proj = PROJECTS[c.building];
+    const id: WeaponId = proj?.cache.weapon ?? this.rollWeapon(2);
     const items: LootItem[] = [
       { kind: 'weapon', weapon: makeWeapon(id, true) },
       { kind: 'ammo', type: WEAPONS[id].ammoType, amount: AMMO_INFO[WEAPONS[id].ammoType].pack * 2 },
@@ -331,8 +349,8 @@ export class LootSystem {
       const d = this.spawn(item, rest, new THREE.Vector3(Math.sin(a) * 2.4, 3.6, Math.cos(a) * 2.4));
       if (d) d.group.position.copy(top);
     });
-    this.game.fx.pickup(top, PAL.gold);
-    this.game.fx.flashLight(top, PAL.gold, 80, 12, 0.5);
+    this.game.fx.pickup(top, proj?.accent ?? PAL.gold);
+    this.game.fx.flashLight(top, proj?.accent ?? PAL.gold, 80, 12, 0.5);
     this.game.events.emit('cache', { pos: c.pos.clone() });
   }
 

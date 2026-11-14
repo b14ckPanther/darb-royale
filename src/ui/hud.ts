@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
 import { AMMO_INFO } from '../game/weapons';
-import { ISLAND, LOTS, PROMENADE } from '../world/layout';
+import { ISLAND, LOTS, PLAZA, PROMENADE, ROADS_X, ROADS_Z } from '../world/layout';
+import { PLAZA_NAME, STREETS } from '../config/projects';
 import { fmtTime, clamp } from '../core/math';
 
 const el = (tag: string, cls = '', html = ''): HTMLElement => {
@@ -399,7 +400,7 @@ export class Hud {
     g.fillStyle = '#1d4335';
     for (const l of LOTS) g.fillRect(X(l.x0), X(l.z0), S(l.x1 - l.x0), S(l.z1 - l.z0));
     g.fillStyle = '#26584a';
-    g.fillRect(X(LOTS[4].x0), X(LOTS[4].z0), S(LOTS[4].x1 - LOTS[4].x0), S(LOTS[4].z1 - LOTS[4].z0));
+    g.fillRect(X(PLAZA.x0), X(PLAZA.z0), S(PLAZA.x1 - PLAZA.x0), S(PLAZA.z1 - PLAZA.z0));
     g.fillStyle = '#1d4335';
     g.fillRect(X(PROMENADE.x0), X(PROMENADE.z0), S(PROMENADE.x1 - PROMENADE.x0), S(PROMENADE.z1 - PROMENADE.z0));
     // piers
@@ -413,9 +414,10 @@ export class Hud {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (const b of d.buildings) {
-      g.fillStyle = '#3d7a63';
-      g.strokeStyle = '#ffc45e';
-      g.lineWidth = 1.5;
+      const hexc = '#' + b.project.accent.toString(16).padStart(6, '0');
+      g.fillStyle = '#2a5a49';
+      g.strokeStyle = hexc;
+      g.lineWidth = 2.5;
       const outline = b.outline;
       g.beginPath();
       if (outline && outline.length > 2) {
@@ -423,10 +425,33 @@ export class Hud {
         g.closePath();
       } else g.rect(X(b.x0), X(b.z0), S(b.x1 - b.x0), S(b.z1 - b.z0));
       g.fill(); g.stroke();
-      g.fillStyle = '#ffe6b0';
-      g.font = `bold 15px 'Avenir Next Condensed','Arial Narrow',sans-serif`;
-      g.fillText(String(b.index + 1), X(b.center.x), X(b.center.z) + 1);
+      g.fillStyle = hexc;
+      g.globalAlpha = 0.22;
+      g.fill();
+      g.globalAlpha = 1;
+      g.fillStyle = '#fff6dc';
+      g.font = `bold 13px 'Avenir Next Condensed','Arial Narrow',sans-serif`;
+      g.fillText(b.project.short.toUpperCase(), X(b.center.x), X(b.center.z) + 1);
     }
+    // street names
+    g.fillStyle = 'rgba(233,226,200,0.62)';
+    g.font = `9px 'Avenir Next Condensed','Arial Narrow',sans-serif`;
+    const street = (name: string, x: number, z: number, vertical: boolean) => {
+      g.save();
+      g.translate(X(x), X(z));
+      if (vertical) g.rotate(-Math.PI / 2);
+      g.fillText(name.toUpperCase().split('').join('\u200a'), 0, 0);
+      g.restore();
+    };
+    for (const z of [-86, 47]) { street(STREETS.northSouthWest, ROADS_X[0], z, true); street(STREETS.northSouthEast, ROADS_X[1], z, true); }
+    for (const x of [-87, 87]) { street(STREETS.eastWestNorth, x, ROADS_Z[0], false); street(STREETS.eastWestMiddle, x, ROADS_Z[1], false); street(STREETS.eastWestSouth, x, ROADS_Z[2], false); }
+    street(STREETS.promenade, 0, 88, false);
+    street(STREETS.pierWest, -78, 110, true);
+    street(STREETS.pierEast, 62, 110, true);
+    // the plaza
+    g.fillStyle = 'rgba(255,230,176,0.75)';
+    g.font = `11px 'Avenir Next Condensed','Arial Narrow',sans-serif`;
+    g.fillText(PLAZA_NAME.toUpperCase(), X(PLAZA.cx), X(PLAZA.cz));
     return c;
   }
 

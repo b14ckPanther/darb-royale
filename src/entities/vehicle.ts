@@ -670,4 +670,5 @@ function lampTexture(): THREE.Texture {
   _lampTex.colorSpace = THREE.SRGBColorSpace;
   return _lampTex;
 }
-const g0 = (g: Game, x: number, z: number) => g.physics.groundY(x, z, 6, FILTER.worldOnly);
+// probe from car-roof height so a canopy above the parking spot is not mistaken for the ground
+const g0 = (g: Game, x: number, z: number) => g.physics.groundY(x, z, 2.4, FILTER.worldOnly);

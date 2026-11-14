@@ -27,8 +27,10 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const UNIT_Q = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
+const UP = { x: 0, y: 1, z: 0 };
 /** Gap kept between the capsule and the ground. */
 const SKIN = 0.03;
+const GROUND_PUSH = 0.006;
 const PROBE_R = 0.2;
 const PROBE = new RAPIER.Ball(PROBE_R);
 
@@ -66,6 +68,7 @@ export class Motor {
   private surfaceRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   private surfaceTick = 0;
   private groundGrace = 0;
+  private stepped = false;
   private standCore: RAPIER.Capsule;
   private crouchCore: RAPIER.Capsule;
   /** Times the safety net rejected a controller result (diagnostics). */
@@ -93,7 +96,6 @@ export class Motor {
     k.setUp({ x: 0, y: 1, z: 0 });
     k.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
     k.setMinSlopeSlideAngle((58 * Math.PI) / 180);
-    k.enableAutostep(MOVE.stepHeight, 0.18, false);
     k.setApplyImpulsesToDynamicBodies(true);
     k.setCharacterMass(80);
   }
@@ -152,6 +154,40 @@ export class Motor {
       () => { hit = true; return false; }, undefined, this.moveFilter, this.collider,
     );
     return hit;
+  }
+
+  /**
+   * Can the capsule get over a low ledge in direction (dx, dz)? Sweeps it up, forward and back down.
+   * Returns the new feet position, or null when there is no step to take (a wall, a ceiling, or nothing higher).
+   */
+  private tryStep(dx: number, dz: number, dist: number): { x: number; y: number; z: number } | null {
+    const w = this.physics.world;
+    const shape = this.crouched ? this.crouchShape : this.standShape;
+    const p = this.pos;
+    const cy = p.y + this.height / 2;
+    const f = this.moveFilter;
+    const up = w.castShape({ x: p.x, y: cy, z: p.z }, UNIT_Q, UP, shape, 0, MOVE.stepHeight + SKIN, true, undefined, f, this.collider);
+    const rise = (up ? up.time_of_impact : MOVE.stepHeight + SKIN) - SKIN;
+    if (rise < 0.06) return null;
+    const reach = Math.max(dist, 0.16);
+    const fwd = w.castShape({ x: p.x, y: cy + rise, z: p.z }, UNIT_Q, { x: dx, y: 0, z: dz }, shape, 0, reach + SKIN, true, undefined, f, this.collider);
+    const adv = (fwd ? fwd.time_of_impact : reach + SKIN) - SKIN;
+    if (adv < 0.05) return null;
+    const nx = p.x + dx * adv, nz = p.z + dz * adv;
+    const down = w.castShape({ x: nx, y: cy + rise, z: nz }, UNIT_Q, DOWN, shape, 0, rise + 0.02, true, undefined, f, this.collider);
+    if (!down) return null; // nothing to stand on at that height
+    if (Math.max(Math.abs(down.normal1.y), Math.abs(down.normal2.y)) < 0.35) return null; // that is a wall face
+    const ny = p.y + rise - Math.max(0, down.time_of_impact - SKIN);
+    if (ny < p.y + 0.015) return null;
+    if (this.overlapsAt(nx, ny, nz)) return null;
+    // Only real steps: whatever is just ahead must top out within step height. (Without this the rounded foot
+    // of the capsule can creep up the rim of taller things such as a lamp base.)
+    const top = p.y + MOVE.stepHeight;
+    for (const a of [0.12, 0.27, 0.42]) {
+      const d = this.physics.rayDist(nx + dx * a, top + 0.7, nz + dz * a, 0, -1, 0, 0.7, f);
+      if (d < 0.69) return null;
+    }
+    return { x: nx, y: ny, z: nz };
   }
 
   /** Looks for low cover in front that can be vaulted. Returns the obstacle top height or 0. */
@@ -260,19 +296,23 @@ export class Motor {
     this.kcc.computeColliderMovement(this.collider, want, undefined, this.moveFilter);
     let m = this.kcc.computedMovement();
     // Safety net: the controller must never leave the capsule inside level geometry. If a result overlaps
-    // anything, redo the move without stepping, else stay put for this step.
+    // anything, stay put for this step.
     if (this.overlapsAt(p.x + m.x, p.y + m.y, p.z + m.z) && !this.overlapsAt(p.x, p.y, p.z)) {
       this.rejected++;
-      this.kcc.disableAutostep();
-      const flat = { x: want.x, y: Math.max(want.y, 0), z: want.z };
-      this.kcc.computeColliderMovement(this.collider, flat, undefined, this.moveFilter);
-      m = this.kcc.computedMovement();
-      this.kcc.enableAutostep(MOVE.stepHeight, 0.18, false);
-      if (this.overlapsAt(p.x + m.x, p.y + m.y, p.z + m.z)) m = { x: 0, y: 0, z: 0 };
+      m = { x: 0, y: 0, z: 0 };
+    }
+    // Step up: when a low ledge (kerb, plinth, stair nosing) blocks a grounded move, lift over it. This is done
+    // here with three sweeps of the capsule (up, forward, down) because the engine's own auto-step proved
+    // unreliable: it stepped or stalled depending on the exact contact phase.
+    this.stepped = false;
+    const wantH0 = Math.hypot(want.x, want.z);
+    if (wasGrounded && !this.swimming && this.vaultT <= 0 && wantH0 > 1e-5 && Math.hypot(m.x, m.z) < wantH0 * 0.94) {
+      const st = this.tryStep(want.x / wantH0, want.z / wantH0, wantH0);
+      if (st) { m = { x: st.x - p.x, y: st.y - p.y, z: st.z - p.z }; this.stepped = true; }
     }
     // Walls take away only the velocity that points into them; sliding along a wall keeps its speed.
     const wantH = Math.hypot(want.x, want.z);
-    if (wantH > 1e-6 && Math.hypot(m.x, m.z) < wantH * 0.92) {
+    if (!this.stepped && wantH > 1e-6 && Math.hypot(m.x, m.z) < wantH * 0.92) {
       const n = this.kcc.numComputedCollisions();
       for (let i = 0; i < n; i++) {
         const c = this.kcc.computedCollision(i, this.colTmp);

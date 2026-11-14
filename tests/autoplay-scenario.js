@@ -8,7 +8,7 @@
     g.invulnerable = false; g.match.replayEnabled = false;
     window.__DARB__.menus.show(null);
     g.match.start();
-    let path = [], pi = 0, repath = 0, goalKey = '', stuckT = 0, stuckEvents = 0, lastPos = p.pos.clone(), strafe = 1, strafeT = 0, shotsAt = 0;
+    let roofT = 0, path = [], pi = 0, repath = 0, goalKey = '', stuckT = 0, stuckEvents = 0, lastPos = p.pos.clone(), strafe = 1, strafeT = 0, shotsAt = 0;
     const log = { pickups: 0, cachesOpened: 0, vaults: 0, heals: 0, maxStuck: 0, timeUnarmed: 0, timeOutside: 0, enteredBuildings: new Set() };
     const offPickup = g.events.on('pickup', (e) => { if (e.who === p) log.pickups++; });
     const offCache = g.events.on('cache', () => { if (g.loot.caches.some((c) => c.opened && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < 3)) log.cachesOpened++; });
@@ -27,13 +27,24 @@
         const edge = z.edgeDist(p.pos.x, p.pos.z);
         const mustZone = edge < 6 || !z.safeNext(p.pos.x, p.pos.z, 4) && (z.state === 'shrink' || z.timer < 25);
         if (mustZone) { goal = z.nextCenter; key = 'zone' + z.stage; }
-        else if (!w || p.ammo[w.def.ammoType] + w.mag < 10) { const d = g.loot.nearest(p.pos, 400, (x) => (x.item.kind === 'weapon' || (w && x.item.kind === 'ammo' && x.item.type === w.def.ammoType)) && z.edgeDist(x.pos.x, x.pos.z) > 4 && g.nav.nearest(x.pos.x, x.pos.z, 1) >= 0); if (d) { goal = d.pos; key = 'loot' + d.id; } }
+        else if (!w || p.ammo[w.def.ammoType] + w.mag < 10) { // nearest useful drop on the ground, whatever height we are standing at (we may have landed on a roof)
+          let d = null, dd = 1e9; for (const x of g.loot.drops) { if (x.taken || x.vel) continue; if (!(x.item.kind === 'weapon' || (w && x.item.kind === 'ammo' && x.item.type === w.def.ammoType))) continue; if (z.edgeDist(x.pos.x, x.pos.z) < 4) continue; const lc = g.nav.nearest(x.pos.x, x.pos.z, 1); if (lc < 0 || Math.abs(x.pos.y - g.nav.height[lc]) > 1.2) continue; const q = Math.hypot(x.pos.x - p.pos.x, x.pos.z - p.pos.z); if (q < dd) { dd = q; d = x; } }
+          if (d) { goal = d.pos; key = 'loot' + d.id; } }
         else if (!foe) { const c = g.loot.caches.filter((c) => !c.opened && z.safeNext(c.pos.x, c.pos.z, 3)).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
           if (c && c.pos.distanceTo(p.pos) < 70) { goal = c.pos; key = 'cache' + c.building; } else { goal = z.nextCenter; key = 'centre' + z.stage; } }
         // --- interact / heal / reload through the real buttons
         if (g.loot.nearestCache(p.pos, 2.3)) g.input.scriptOnce = { interactPressed: true };
         else if (!foe && p.hp < 55 && p.heals > 0 && p.healLeft <= 0) g.input.scriptOnce = { healPressed: true };
         else if (!foe && w && w.mag < w.def.mag * 0.5 && p.canReload()) g.input.scriptOnce = { reloadPressed: true };
+        // --- landed on a roof? get down like a person would: pick a direction, run and jump, try another if it fails
+        const cell = g.nav.nearest(p.pos.x, p.pos.z, 3);
+        const elevated = cell >= 0 ? p.pos.y > g.nav.height[cell] + 1.6 : p.pos.y > 2;
+        if (elevated) {
+          roofT += dt; log.roofSeconds = (log.roofSeconds || 0) + dt;
+          g.cam.yaw = (Math.floor(roofT / 3) % 8) * Math.PI / 4; g.cam.pitch = -0.1;
+          g.input.script = { moveY: 1, sprint: true }; if (Math.round(roofT * 60) % 45 === 0) g.input.scriptOnce = { jumpPressed: true };
+          g.fastForward(dt, dt); t += dt; continue;
+        }
         // --- act
         if (foe && !mustZone) {
           const e = p.motor.eye(new V()), c = foe.motor.center(new V());
@@ -64,7 +75,7 @@
     g.input.script = null; offPickup(); offCache(); offHeal();
     const st = g.match.stats;
     results.push({ result: st ? st.result : 'timeout', place: st ? st.place : null, kills: p.kills, damage: Math.round(p.damageDealt), accuracy: st ? st.accuracy : null, seconds: Math.round(t), killedBy: st ? st.killedBy : null,
-      pickups: log.pickups, cachesOpened: log.cachesOpened, heals: log.heals, stuckEvents, maxStuck: +log.maxStuck.toFixed(1), unarmedSeconds: Math.round(log.timeUnarmed), outsideSeconds: Math.round(log.timeOutside), buildingsEntered: [...log.enteredBuildings].length, weapons: p.weapons.map((w) => (w ? w.def.id : null)) });
+      pickups: log.pickups, cachesOpened: log.cachesOpened, heals: log.heals, stuckEvents, maxStuck: +log.maxStuck.toFixed(1), unarmedSeconds: Math.round(log.timeUnarmed), roofSeconds: Math.round(log.roofSeconds || 0), outsideSeconds: Math.round(log.timeOutside), buildingsEntered: [...log.enteredBuildings].length, weapons: p.weapons.map((w) => (w ? w.def.id : null)) });
   }
   return results;
 })
