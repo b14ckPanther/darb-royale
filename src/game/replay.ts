@@ -10,12 +10,14 @@ const RATE = 30; // snapshots per second
 const SECONDS = 7;
 const FRAMES = RATE * SECONDS;
 const STRIDE = 12; // per combatant: x y z aimYaw aimPitch moveYaw speed aim flags weapon recoil vy
+const CAR_STRIDE = 8; // x y z qx qy qz qw visible
 const IDS = Object.keys(WEAPONS) as WeaponId[];
 const F_GROUND = 1, F_CROUCH = 2, F_ARMED = 4, F_ALIVE = 8, F_SPRINT = 16, F_SWIM = 32, F_SEATED = 64, F_DROP = 128;
 
 interface ShotRec { t: number; shooter: number; from: THREE.Vector3; to: THREE.Vector3; weapon: WeaponId }
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _look = new THREE.Vector3();
+const _carQ = new THREE.Quaternion();
 
 /**
  * Final-elimination replay. While the match runs, a short ring buffer records every combatant's pose and every
@@ -26,7 +28,8 @@ export class Replay {
   active = false;
   private count = 0; // combatants per frame
   private data = new Float32Array(0);
-  private car = new Float32Array(FRAMES * 7);
+  /** The car per frame: position, rotation, and whether it was there to be seen (it can be destroyed mid-recording). */
+  private car = new Float32Array(FRAMES * CAR_STRIDE);
   private times = new Float64Array(FRAMES);
   private head = 0; // next write index
   private size = 0;
@@ -38,7 +41,8 @@ export class Replay {
   private tEnd = 0;
   private tKill = 0;
   private shotI = 0;
-  private victim: Combatant | null = null;
+  /** Who the replay is about (set while it plays). */
+  victim: Combatant | null = null;
   private killer: Combatant | null = null;
   private done: (() => void) | null = null;
   private temp: { c: Combatant; model: THREE.Object3D }[] = [];
@@ -46,6 +50,7 @@ export class Replay {
     dt: 0, speed: 0, moveYaw: 0, aimYaw: 0, aimPitch: 0, grounded: true, swimming: false, crouch: false, sprint: false,
     armed: false, aim: 0, seated: false, dropping: false, vy: 0, recoil: 0, firstPerson: false, reloadT: 0, healing: false,
   };
+  private wasSeated = new Uint8Array(64);
   private camPos = new THREE.Vector3();
   private camMode: 'shoulder' | 'victim' = 'shoulder';
   private dissolved = false;
@@ -62,6 +67,9 @@ export class Replay {
     });
     g.events.on('kill', ({ victim, attacker, pos }) => {
       if (this.active) return;
+      // Once the player has been eliminated, that is the kill to show; rivals who go on fighting during the
+      // moments before the replay starts must not replace it.
+      if (this.lastKill && g.combatants[this.lastKill.victim]?.isPlayer) return;
       this.lastKill = { t: g.time, victim: g.combatants.indexOf(victim), attacker: attacker ? g.combatants.indexOf(attacker) : -1, pos: pos.clone() };
     });
     this.overlay = document.createElement('div');
@@ -114,7 +122,7 @@ export class Replay {
     const v = g.vehicle;
     if (v) {
       const r = v.root;
-      this.car.set([r.position.x, r.position.y, r.position.z, r.quaternion.x, r.quaternion.y, r.quaternion.z, r.quaternion.w], f * 7);
+      this.car.set([r.position.x, r.position.y, r.position.z, r.quaternion.x, r.quaternion.y, r.quaternion.z, r.quaternion.w, r.visible && !v.destroyed ? 1 : 0], f * CAR_STRIDE);
     }
     this.head = (f + 1) % FRAMES;
     this.size = Math.min(FRAMES, this.size + 1);
@@ -153,6 +161,8 @@ export class Replay {
       c.rig.setDissolve(0);
       c.rig.setVisible(alive);
       c.rig.lodFar = false;
+      c.rig.snap(this.data[o + 5]); // start from the recorded pose, not a blend out of whatever the rig was doing
+      this.wasSeated[ci] = (this.data[o + 8] & F_SEATED) !== 0 ? 1 : 0;
       const wi = this.data[o + 9];
       if (alive && wi >= 0 && !c.weapon) {
         const id = IDS[wi];
@@ -230,16 +240,28 @@ export class Replay {
       p.sprint = (flags & F_SPRINT) !== 0;
       p.swimming = (flags & F_SWIM) !== 0;
       p.seated = (flags & F_SEATED) !== 0;
+      // getting into or out of the car is a cut, not a blend (the live game snaps the rig when it teleports the body)
+      if (this.wasSeated[ci] !== (p.seated ? 1 : 0)) { this.wasSeated[ci] = p.seated ? 1 : 0; c.rig.snap(p.moveYaw); }
       p.dropping = (flags & F_DROP) !== 0;
       p.recoil = d[a + 10];
       p.vy = d[a + 11];
       c.rig.update(p);
     });
+    // The car is put back exactly as it was at this moment of the recording - where it stood and whether it was
+    // still there. (It used to be skipped once destroyed, so a driver recorded in it was replayed sitting in thin air.)
     const v = g.vehicle;
-    if (v && !v.destroyed) {
-      const o = i0 * 7;
-      v.root.position.set(this.car[o], this.car[o + 1], this.car[o + 2]);
-      v.root.quaternion.set(this.car[o + 3], this.car[o + 4], this.car[o + 5], this.car[o + 6]);
+    if (v) {
+      const o = i0 * CAR_STRIDE, o1 = i1 * CAR_STRIDE, c = this.car;
+      v.root.visible = c[o + 7] > 0.5;
+      v.root.position.set(lerp(c[o], c[o1], f), lerp(c[o + 1], c[o1 + 1], f), lerp(c[o + 2], c[o1 + 2], f));
+      v.root.quaternion.set(c[o + 3], c[o + 4], c[o + 5], c[o + 6]).slerp(_carQ.set(c[o1 + 3], c[o1 + 4], c[o1 + 5], c[o1 + 6]), f);
+      // anyone recorded in the seat sits in the car as replayed, turned the way it is turned
+      g.combatants.forEach((cb, ci) => {
+        if ((d[(i0 * this.count + ci) * STRIDE + 8] & F_SEATED) === 0 || !cb.rig.root.visible) return;
+        cb.renderPos.copy(v.seatWorld(_a));
+        cb.rig.root.position.copy(cb.renderPos);
+        cb.rig.root.quaternion.copy(v.root.quaternion).multiply(_carQ.setFromAxisAngle(_b.set(0, 1, 0), Math.PI));
+      });
     }
     // shots that happen in this slice of time
     while (this.shotI < this.shots.length && this.shots[this.shotI].t <= this.t) {
@@ -304,7 +326,11 @@ export class Replay {
     g.loot.setVisible(true);
     for (const t of this.temp) { t.model.removeFromParent(); t.c.refreshWeaponModel(); }
     this.temp.length = 0;
+    // the car goes back to what it is now (the replay may have shown it before it was destroyed)
+    if (g.vehicle) g.vehicle.root.visible = !g.vehicle.destroyed;
     for (const c of g.combatants) {
+      c.rig.root.quaternion.identity();
+      c.rig.root.rotation.y = c.rig.yaw + Math.PI;
       c.rig.setVisible(c.alive);
       c.rig.setDissolve(c.alive ? 0 : 1);
       if (c.alive) { c.renderPos.copy(c.pos); c.rig.root.position.copy(c.pos); }
