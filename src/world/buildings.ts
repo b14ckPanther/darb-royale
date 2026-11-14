@@ -3,10 +3,13 @@ import { Kit, type BuildCtx, type LightSite, type LootSpot, type Placement } fro
 import type { Solid } from '../physics/physics';
 import type { Lot } from './layout';
 import type { PropName } from './props';
-import { PROJECTS } from '../config/projects';
+import { PROJECTS, type ProjectConfig } from '../config/projects';
+import { nameSign } from './brand';
 
 export interface BuildingInfo {
   index: number;
+  /** The project this building belongs to (names, colors, images). */
+  project: ProjectConfig;
   name: string;
   tagline: string;
   lot: Lot;
@@ -28,7 +31,17 @@ export interface BuildingInfo {
   /** Yard props requested by the building (placed by the district with the shared prop sets). */
   props: { name: PropName; at: Placement }[];
   height: number;
+  /** Light effects (beams, radar sweeps, beacons) in world space. */
+  effects: FxSpec[];
+  /** Where the Toyota parks, if this building hosts it. */
+  carSpawn?: { x: number; z: number; yaw: number };
 }
+
+/** Animated light effects a building can ask for. Positions are in the building's local coordinates. */
+export type FxSpec =
+  | { kind: 'beam'; a: [number, number, number]; b: [number, number, number]; color: number; width?: number }
+  | { kind: 'sweep'; at: [number, number, number]; radius: number; color: number; speed?: number }
+  | { kind: 'beacon'; at: [number, number, number]; color: number; size?: number };
 
 export interface BuildingDraft {
   kit: Kit;
@@ -41,9 +54,13 @@ export interface BuildingDraft {
   height: number;
   /** Optional footprint polygon in local x,z for the minimap (defaults to the rectangle). */
   outline?: [number, number][];
+  /** Beams of light, radar sweeps and beacons (pure light, no collider). */
+  effects?: FxSpec[];
+  /** Local [x, z, yaw] where the Toyota parks (yaw 0 = nose towards -Z). */
+  carSpawn?: [number, number, number];
 }
 
-type Builder = (k: Kit, lot: Lot, index: number) => BuildingDraft;
+type Builder = (k: Kit, lot: Lot, index: number, project: ProjectConfig) => BuildingDraft;
 
 /** Placeholder architecture used until each project gets its bespoke building. */
 const genericBuilding: Builder = (k, _lot, index) => {
@@ -81,84 +98,37 @@ const genericBuilding: Builder = (k, _lot, index) => {
 
 export type { Builder };
 
-/** Project order -> which way the entrance (local +Z) faces. Buildings face the plaza; the boathouse faces the harbour. */
-export const BUILDING_ROT = [0, 0, 0, Math.PI / 2, -Math.PI / 2, 0, Math.PI, Math.PI];
+/**
+ * Which way each project's entrance (local +Z) faces, in project order:
+ * Darb City faces the harbour; the others face the central tower, except Juryoku and Scouter (north row, facing south).
+ */
+export const BUILDING_ROT = [0, Math.PI / 2, Math.PI, 0, -Math.PI / 2, 0, Math.PI, 0];
 
-// Bespoke architecture lives in ./buildings/p1.ts ... p8.ts (each exports `build`). A file that is missing or
+// Each project's architecture lives in ./buildings/<project id>.ts and exports `build`. A file that is missing or
 // fails to load falls back to the placeholder so the rest of the district still works.
-const MODULES = import.meta.glob<{ build: Builder }>('./buildings/p*.ts');
+const MODULES = import.meta.glob<{ build: Builder }>('./buildings/*.ts');
 
 export async function loadBuilder(index: number): Promise<Builder> {
-  const loader = MODULES[`./buildings/p${index + 1}.ts`];
+  const id = PROJECTS[index]?.id;
+  const loader = MODULES[`./buildings/${id}.ts`];
   if (!loader) return genericBuilding;
   try {
     const mod = await loader();
     return typeof mod.build === 'function' ? mod.build : genericBuilding;
   } catch (err) {
-    console.warn(`[buildings] p${index + 1} failed to load, using placeholder`, err);
+    console.warn(`[buildings] ${id} failed to load, using placeholder`, err);
     return genericBuilding;
   }
 }
 
-function signMaterial(name: string, tagline: string): THREE.MeshStandardMaterial {
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, 1024, 256);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  let size = 150;
-  const font = (px: number) => `${px}px 'DIN Condensed','Avenir Next Condensed','Bahnschrift Condensed','Arial Narrow','Helvetica Neue',sans-serif`;
-  const label = name.toUpperCase();
-  g.font = font(size);
-  while (g.measureText(label).width > 940 && size > 40) { size -= 6; g.font = font(size); }
-  const grad = g.createLinearGradient(0, 40, 0, 200);
-  grad.addColorStop(0, '#fff3d0');
-  grad.addColorStop(1, '#ffc45e');
-  g.fillStyle = grad;
-  g.fillText(label, 512, tagline ? 108 : 128);
-  if (tagline) {
-    g.font = font(40);
-    g.fillStyle = '#9fe8c0';
-    const t = tagline.toUpperCase().split('').join(' ');
-    g.fillText(t, 512, 208);
-  }
-  g.fillStyle = '#ffc45e';
-  g.fillRect(60, 14, 904, 5);
-  g.fillRect(60, 238, 904, 5);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ color: 0x050806, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 2.4, roughness: 0.4, metalness: 0.2 });
-  m.name = `sign:${name}`;
-  return m;
-}
-
-/** Lit sign: a solid housing with the project name glowing on its face. */
-function addSign(k: Kit, mat: THREE.Material, s: { x: number; y: number; z: number; yaw: number; width: number }) {
-  const w = s.width, h = w * 0.25, d = 0.34;
-  const nx = Math.sin(s.yaw), nz = Math.cos(s.yaw);
-  k.box('metal_trim', w + 0.3, h + 0.3, d, s.x, s.y, s.z, { ry: s.yaw });
-  k.box('brass', w + 0.42, 0.08, d + 0.08, s.x, s.y + h / 2 + 0.19, s.z, { ry: s.yaw });
-  k.box('brass', w + 0.42, 0.08, d + 0.08, s.x, s.y - h / 2 - 0.19, s.z, { ry: s.yaw });
-  // the glowing face: a paper-thin panel on the housing, with its own texture coordinates
-  const face = new THREE.PlaneGeometry(w, h);
-  k.add('glow_gold', face, new THREE.Matrix4().compose(
-    new THREE.Vector3(s.x + nx * (d / 2 + 0.006), s.y, s.z + nz * (d / 2 + 0.006)),
-    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw), new THREE.Vector3(1, 1, 1),
-  ), { solid: false, keepUV: true, material: mat, shadow: false, hint: 'box' });
-  k.light(s.x + nx * 2.2, s.y - 0.4, s.z + nz * 2.2, 'sign', 0xffc46a, 0.9, 13);
-}
-
 export async function buildProject(index: number, lot: Lot, ctx: BuildCtx): Promise<BuildingInfo> {
-  const cfg = PROJECTS[index] ?? { name: `Project ${index + 1}`, tagline: '' };
+  const cfg = PROJECTS[index];
   const rotY = BUILDING_ROT[index] ?? 0;
   const kit = new Kit(cfg.name, 'building', lot.cx, lot.cz, rotY, 0.14);
   const builder = await loadBuilder(index);
-  const draft = builder(kit, lot, index);
-  const signMat = signMaterial(cfg.name, cfg.tagline);
-  for (const s of draft.signs) addSign(kit, signMat, s);
+  const draft = builder(kit, lot, index, cfg);
+  // the lit name sign: the project's real logo and name
+  for (const s of draft.signs) nameSign(kit, cfg, s.x, s.y, s.z, s.width, s.yaw);
   const lights = kit.lights.slice();
   const loot = kit.loot.map((l) => ({ ...l, building: index }));
   const partCount = kit.parts.length;
@@ -167,8 +137,9 @@ export async function buildProject(index: number, lot: Lot, ctx: BuildCtx): Prom
   solid.meta.partCount = partCount;
   const cos = Math.abs(Math.cos(rotY)), sin = Math.abs(Math.sin(rotY));
   const ex = draft.hx * cos + draft.hz * sin, ez = draft.hx * sin + draft.hz * cos;
-  return {
-    index, name: cfg.name, tagline: cfg.tagline, lot,
+  const W = (v: [number, number, number]): [number, number, number] => { const w = kit.toWorld(v[0], v[1], v[2]); return [w.x, w.y, w.z]; };
+  const info: BuildingInfo = {
+    index, project: cfg, name: cfg.name, tagline: cfg.tagline, lot,
     center: new THREE.Vector3(lot.cx, 0.14, lot.cz),
     radius: Math.hypot(draft.hx, draft.hz),
     x0: lot.cx - ex, x1: lot.cx + ex, z0: lot.cz - ez, z1: lot.cz + ez,
@@ -182,5 +153,11 @@ export async function buildProject(index: number, lot: Lot, ctx: BuildCtx): Prom
       return { name: p.name, at: { x: w.x, y: w.y, z: w.z, ry: (p.ry ?? 0) + rotY } };
     }),
     height: draft.height,
+    effects: (draft.effects ?? []).map((e) => (e.kind === 'beam' ? { ...e, a: W(e.a), b: W(e.b) } : { ...e, at: W(e.at) })),
   };
+  if (draft.carSpawn) {
+    const w = kit.toWorld(draft.carSpawn[0], 0, draft.carSpawn[1]);
+    info.carSpawn = { x: w.x, z: w.z, yaw: draft.carSpawn[2] + rotY };
+  }
+  return info;
 }

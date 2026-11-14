@@ -116,6 +116,58 @@ modules to tests so they also run against the production preview (http://127.0.0
 wall-test (collision, `--self-check`), smoothness-test, drive-test, weapons-test, gamepad-test, audio-test, replay-test,
 real-input (full Chromium), match-sim N seed, building-check N, p1-play / p2-play (older scripted plays; p1 needs `?sandbox`).
 
+## PASS 2 — "my world" (started 2026-11-12 ~09:30): real projects replace the placeholders
+
+Baseline committed on branch `my-world`, tag `v1-placeholders` (undo this pass: `git restore . && git clean -fd` or
+checkout the tag). Nothing from this pass is committed yet (user only asked for the baseline commit).
+
+User's rules: 8 buildings in order Darb City, YellowShifts, Darb Kinton, Darb Juryoku, Darb Ki, Darb Budokai (rooms:
+Darb Capsule, Darb Genki), Darb Sennin, Darb Scouter. NOTHING from BudgetPal, Darb REST, Caramel, Raghad Beauty, Ludo,
+StabilityTracker, lzbedat3 (incl. MyPortfolio media: `media/darb-rest`, `media/caramel`, `media/lite/caramel`,
+`media/lite/raghad-beauty`, `brand/budgetpal`, `media/darb/screens` (shows products), Darb-City `showroom/` and its
+`business-*-narrow` screens which show Caramel). No questions; report design choices + which projects lacked material.
+
+Done so far:
+- `src/config/projects.ts` = single source (names, taglines, plaque text, role, status line, accents, streets, cache, image paths).
+- `scripts/build-project-art.mjs` renders all images into `public/projects/<id>/` (logo, sign, plaque, billboard, poster,
+  banner, screens, art) from the user's folders with Playwright. Designed-from-README visuals: Kinton/Ki/Capsule/Genki
+  screen-1, Scouter mark + screen-3 (its favicon and two screenshots show a starred orb = third-party franchise item,
+  deliberately not used). `scripts/contact-sheet.mjs` for reviewing images.
+- `src/world/brand.ts` (display/screen/plaque/poster/mural/logoPlate/accentStrip/neonBar/paintMat/liveMapMat/globeMat/
+  mirrorMat), `src/world/districtFx.ts` (beams, radar sweep, beacons from `draft.effects`), buildings load by project id
+  (`src/world/buildings/<id>.ts`), `BUILDING_ROT`, signs use the real sign image, `carSpawn` in drafts.
+- Layout: Darb City = centre lot (lot 4), plaza moved to SW lot (lot 6), PROJECT_LOTS reordered. Old p4 (market) and p6
+  (boathouse) deleted (in git history).
+- Accents chosen: city gold, YellowShifts yellow/crimson (brand), Kinton cyan (invented), Juryoku violet (invented),
+  Ki ember/mint (brand), Budokai red/gold (its tokens), Capsule green/orange, Genki warm white, Sennin ivory, Scouter phosphor/amber.
+
+In flight: worker A reshapes darb-juryoku, darb-budokai, darb-sennin; worker B reshapes darb-kinton, darb-ki
+(brief: `docs/reshape-brief.md`). Lead writes yellowshifts.ts (new fuel station, car spawn), darb-scouter.ts (new radar
+tower), darb-city.ts (add tall tower + live map to old glass HQ).
+
+Lead done since: yellowshifts.ts (fuel station, PASS, car parks under the canopy via `carSpawn`), darb-scouter.ts (radar
+tower, PASS), darb-city.ts (44 m tower + live maps + real screens, PASS, 475 parts), `src/world/dressing.ts` (10
+billboards, 10 street gantries, corner signposts, promenade/pier signs, walk of projects in the plaza, painted road names,
+lamp banners, lamps tinted to the nearest project's accent), game text (locationName uses streets/plaza/buildings, kill
+feed shows the place, caches named + coloured + fixed gilded weapon per project, menu list, minimap colours + names),
+sandbox + tests moved to `game.clearLane()`; legacy p1-play/p2-play removed.
+
+Session 4 (2026-11-12 15:27, after another usage-limit stop):
+- User feedback mid-pass: "do not show the map of darb city like this but the identity" → tower faces now carry a designed
+  Darb identity panel (`art.jpg`: mark, Darb · درب · דרב, promise); the interior live map is redrawn in Darb's green/gold
+  (`screen-1`, pins = CITY_PLACES in the art script / CITY_PINS in darb-city.ts); light map screenshots are no longer used.
+- Motor: engine auto-step removed; `Motor.tryStep` (capsule sweeps up/forward/down + ray check that the ledge tops out
+  within step height) handles kerbs/plinths, also when approached at an angle. Wall test + smoothness test PASS again.
+- Wall test start points must fit the FULL capsule (probes dropped into palm fronds started out penetrating).
+- Buildings: darb-kinton, darb-juryoku, darb-budokai reshaped by workers and PASS. Workers resumed at 15:30 for
+  darb-sennin (worker A) and darb-ki (worker B). If they die again: write those two myself from `docs/reshape-brief.md`.
+
+PASS 2 COMPLETE (2026-11-12 ~16:20). All 8 buildings reshaped (workers finished Sennin + Ki). `npm test` all green,
+`tests/project-shots.mjs` PASS (each building shows only its own project's images; only the 10 allowed project folders
+appear anywhere; shots in `artifacts/shots/final/`), perf 60 fps at 1x and retina, production build tested on :4188.
+Image panels are matte (glossy ones glared). Not committed: pass 2 sits uncommitted on branch `my-world` on top of tag
+`v1-placeholders` (user only asked for the baseline commit). Final report delivered.
+
 ## Status: complete (2026-11-12 ~08:50)
 
 `npm test` all green on the finished district; evidence pass-2 captured and checked; production build tested through the

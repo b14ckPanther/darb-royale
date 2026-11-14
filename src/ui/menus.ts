@@ -41,7 +41,7 @@ export class Menus {
     this.root = h('<div class="menus"></div>');
     parent.appendChild(this.root);
     const controls = CONTROLS.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('');
-    const projects = PROJECTS.map((p, i) => `<li><em>${String(i + 1).padStart(2, '0')}</em><b>${p.name}</b><span>${p.tagline}</span></li>`).join('');
+    const projects = PROJECTS.map((p, i) => `<li><em>${String(i + 1).padStart(2, '0')}</em><b>${p.name}</b><span>${p.building}</span></li>`).join('');
     const settingsHtml = `
       <div class="set"><label>Graphics</label><div class="seg" data-k="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
       <div class="set"><label>Rivals</label><div class="seg" data-k="difficulty"><button data-v="relaxed">Relaxed</button><button data-v="standard">Standard</button><button data-v="fierce">Fierce</button></div></div>
@@ -55,7 +55,7 @@ export class Menus {
         <div class="col left">
           <div class="eyebrow">${WORLD_NAME} · Night drop</div>
           <h1>DARB<br><span>ROYALE</span></h1>
-          <p class="lede">Thirteen drop in. The gold wall closes on one of your projects. Last one standing wins.</p>
+          <p class="lede">Thirteen drop in. The gold wall closes on one of your eight projects. Last one standing wins.</p>
           <button class="cta" data-act="play"><span>Drop in</span><i>Enter</i></button>
           <div class="settings">${settingsHtml}</div>
         </div>

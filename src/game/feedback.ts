@@ -3,6 +3,7 @@ import type { Game } from './game';
 import { audio, type SfxName } from '../audio/audio';
 import { clamp, damp } from '../core/math';
 import { WORLD } from '../config/tuning';
+import { PROJECTS } from '../config/projects';
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 
@@ -61,6 +62,8 @@ export function installFeedback(g: Game) {
     else if (cause === 'water') line = `${vn}<i>lost at sea</i>`;
     else if (!attacker) line = `${vn}<i>eliminated</i>`;
     else line = `<b>${esc(attacker.name)}</b><i>${esc(cause === 'vehicle' ? 'Toyota' : weapon)}${head ? ' · head' : ''}</i>${vn}`;
+    // where it happened, in the island's real place names
+    line += `<u>${esc(g.locationName(pos))}</u>`;
     g.hud.feed(line, attacker === me || victim === me);
     audio.play('dissolve', victim === me ? {} : { position: pos });
     if (attacker === me && victim !== me) {
@@ -87,7 +90,12 @@ export function installFeedback(g: Game) {
     if (phase === 'start') audio.play('heal_start');
     if (phase === 'end') { audio.play('heal_done'); healGlow = 1; }
   });
-  ev.on('cache', ({ pos }) => audio.play('crate_open', { position: pos }));
+  ev.on('cache', ({ pos }) => {
+    audio.play('crate_open', { position: pos });
+    const c = g.loot.caches.find((x) => x.pos.distanceToSquared(pos) < 0.01);
+    const proj = c ? PROJECTS[c.building] : undefined;
+    if (proj && pos.distanceTo(p().pos) < 4) g.hud.pickup(`${proj.cache.name} opened`, proj.accent);
+  });
   ev.on('propBreak', ({ pos }) => audio.play('prop_break', { position: pos }));
   ev.on('explosion', ({ pos, radius }) => {
     audio.play('launcher_explode', { position: pos });

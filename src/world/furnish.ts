@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Kit } from './kit';
-import { PAL } from './materials';
+import { PAL, glowMat } from './materials';
 
 /**
  * Shared interior / exterior furnishing helpers. Every helper adds parts to the building's Kit in the
@@ -20,7 +20,7 @@ export function desk(k: Kit, x: number, y: number, z: number, ry = 0) {
   const [mx, mz] = at(x, z, ry, 0, -0.18);
   k.box('screen_off', 0.62, 0.38, 0.04, mx, y + 1.02, mz, { ry });
   const [gx, gz] = at(x, z, ry, 0, -0.157);
-  k.box('glow_mint_soft', 0.56, 0.32, 0.006, gx, y + 1.02, gz, { ry, solid: false });
+  k.box('glow_gold', 0.56, 0.32, 0.006, gx, y + 1.02, gz, { ry, solid: false, material: glowMat(0xe6ece6, 0.85) });
 }
 
 /** Long table (meeting / workshop). */

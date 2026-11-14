@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Engine, QUALITIES, type Quality } from '../core/engine';
 import { Input, type Intents } from '../core/input';
 import { Emitter } from '../core/events';
-import { Physics, FILTER, GROUP, type Solid, type Surface } from '../physics/physics';
+import { Physics, FILTER, GROUP, RAPIER, type Solid, type Surface } from '../physics/physics';
 import { buildDistrict, type District } from '../world/district';
 import { hideInstance, restoreInstance } from '../world/kit';
 import { Nav } from './nav';
@@ -14,6 +14,7 @@ import { Sky } from '../world/sky';
 import { Water } from '../world/water';
 import { LightPool } from '../world/lights';
 import { Weather } from '../world/weather';
+import { DistrictFx } from '../world/districtFx';
 import { wetUniforms } from '../world/materials';
 import { loadCharacterAssets, type CharacterAssets } from '../entities/character';
 import { Player } from '../entities/player';
@@ -29,6 +30,9 @@ import { audio } from '../audio/audio';
 import type { GameEvents } from './events';
 import { makeWeapon } from './weapons';
 import { WORLD } from '../config/tuning';
+import { streetAt, nearestProject } from '../world/dressing';
+import { PLAZA } from '../world/layout';
+import { PLAZA_NAME, PROJECTS } from '../config/projects';
 import { Vehicle, loadCarAssets, type CarAssets } from '../entities/vehicle';
 
 export type Phase = 'boot' | 'menu' | 'drop' | 'play' | 'end';
@@ -47,6 +51,7 @@ export class Game {
   water!: Water;
   lights!: LightPool;
   weather!: Weather;
+  districtFx!: DistrictFx;
   assets!: CharacterAssets;
   player!: Player;
   cam!: CameraRig;
@@ -127,6 +132,7 @@ export class Game {
     this.lights = new LightPool(this.engine.scene, this.district.lights, quality.lights);
     this.water.setGlows(this.district.lights.filter((l) => l.kind === 'street' && l.pos.z > 88).slice(0, 6).map((l) => l.pos));
 
+    this.districtFx = new DistrictFx(this.engine.scene, this.district.buildings);
     this.weather = new Weather(this.engine.scene);
     this.weather.amount = this.rainAmount;
     this.nav.build(this.physics);
@@ -199,6 +205,22 @@ export class Game {
     this.physics.step();
   }
 
+  /**
+   * A straight, unobstructed north-south stretch of street at least `len` metres long. `z` is its south end;
+   * it runs north (towards -z). Used by the firing range and by tests, so neither depends on where props landed.
+   */
+  clearLane(len = 70): { x: number; z: number; len: number } {
+    const box = new RAPIER.Cuboid(1.6, 0.7, len / 2);
+    for (const x of [-48 - 2.6, -48 + 2.6, 48 - 2.6, 48 + 2.6, -48, 48]) {
+      for (let z = 72; z - len >= -118; z -= 3) {
+        let hit = false;
+        this.physics.world.intersectionsWithShape({ x, y: 1.0, z: z - len / 2 }, { x: 0, y: 0, z: 0, w: 1 }, box, () => { hit = true; return false; }, undefined, FILTER.staticAndDyn);
+        if (!hit) return { x, z, len };
+      }
+    }
+    return len > 30 ? this.clearLane(len - 8) : { x: -48, z: 60, len: 0 };
+  }
+
   private sandboxTargets: Combatant[] = [];
 
   clearSandbox() {
@@ -223,22 +245,25 @@ export class Game {
     this.loot.spawnInitial(this.district.loot);
     const p = this.player;
     p.resetLoadout();
-    this.spawnPlayerAt(0, 0.3, -6, Math.PI);
+    // The firing range sets up on the longest clear stretch of street (the lots all hold buildings now).
+    const lane = this.clearLane(64);
+    const lx = lane.x, lz = lane.z;
+    this.spawnPlayerAt(lx, 0.1, lz - 2, 0);
     // a small arsenal at the player's feet
     const ids = ['carbine', 'scatter', 'lance'] as const;
     ids.forEach((id, i) => {
-      const x = -3 + i * 3, z = -10;
-      this.loot.spawn({ kind: 'weapon', weapon: makeWeapon(id) }, new THREE.Vector3(x, 0.16, z));
-      this.loot.spawn({ kind: 'ammo', type: makeWeapon(id).def.ammoType, amount: 120 }, new THREE.Vector3(x, 0.16, z - 1.2));
+      const x = lx - 1.2 + i * 1.2, z = lz - 6;
+      this.loot.spawn({ kind: 'weapon', weapon: makeWeapon(id) }, new THREE.Vector3(x, 0.02, z));
+      this.loot.spawn({ kind: 'ammo', type: makeWeapon(id).def.ammoType, amount: 120 }, new THREE.Vector3(x, 0.02, z - 1.2));
     });
-    this.loot.spawn({ kind: 'heal', count: 2 }, new THREE.Vector3(-6, 0.16, -10));
-    this.loot.spawn({ kind: 'armor', amount: 50 }, new THREE.Vector3(6, 0.16, -10));
-    // standing targets at mixed ranges
-    const spots: [number, number][] = [[-8, -22], [0, -26], [9, -21], [-16, -34], [14, -38], [0, -44]];
+    this.loot.spawn({ kind: 'heal', count: 2 }, new THREE.Vector3(lx - 1.2, 0.02, lz - 8.6));
+    this.loot.spawn({ kind: 'armor', amount: 50 }, new THREE.Vector3(lx + 1.2, 0.02, lz - 8.6));
+    // standing targets at mixed ranges up the street
+    const spots: [number, number][] = [[lx - 1.1, lz - 20], [lx + 1.1, lz - 26], [lx - 1.1, lz - 32], [lx + 1.1, lz - 38], [lx - 1.1, lz - 46], [lx + 1.1, lz - 54]];
     spots.forEach(([x, z], i) => {
       const c = new Combatant(this.physics, this.assets, this.engine.scene, GROUP.BOT);
       c.name = `Target ${i + 1}`;
-      c.teleport(x, 0.3, z, Math.PI);
+      c.teleport(x, 0.1, z, Math.PI);
       c.armor = i % 2 ? 50 : 0;
       c.giveWeapon(makeWeapon(i % 2 ? 'carbine' : 'scatter'));
       c.aimYaw = 0;
@@ -357,6 +382,7 @@ export class Game {
     this.sky.update(dt, this.player.renderPos, camPos);
     this.water.update(dt, camPos);
     this.weather.update(dt, this.interior);
+    this.districtFx.update(dt);
     this.lights.update(dt, camPos, this.cam.forward);
     wetUniforms.uTime.value = this.time;
     audio.update(dt);
@@ -453,7 +479,7 @@ export class Game {
     const drop = this.loot.nearest(p.pos, 2.0, (x) => x.item.kind === 'weapon');
     if (cache) {
       this.interactTarget = { kind: 'cache', cache };
-      prompt = '<kbd>E</kbd> &nbsp;Open <b>project cache</b>';
+      prompt = `<kbd>E</kbd> &nbsp;Open the <b>${PROJECTS[cache.building]?.cache.name ?? 'project cache'}</b>`;
     } else if (drop && drop.item.kind === 'weapon') {
       this.interactTarget = { kind: 'loot', drop };
       const full = !p.weapons.some((x) => !x);
@@ -558,13 +584,14 @@ export class Game {
     for (const b of this.district.buildings) {
       if (pos.x > b.x0 - 1 && pos.x < b.x1 + 1 && pos.z > b.z0 - 1 && pos.z < b.z1 + 1) return b.name;
     }
-    if (pos.z > WORLD.quayZ + 0.5) return pos.y < -0.5 ? 'Harbour' : 'Pier';
-    if (pos.z > 80) return 'Waterfront';
-    if (Math.abs(pos.x) < 42 && pos.z > -46 && pos.z < 12.5) return 'Darb Plaza';
+    if (pos.z > WORLD.quayZ + 0.5 && pos.y < -0.5) return 'Harbour';
+    const street = streetAt(pos.x, pos.z);
+    if (street) return street;
+    if (pos.x > PLAZA.x0 && pos.x < PLAZA.x1 && pos.z > PLAZA.z0 && pos.z < PLAZA.z1) return PLAZA_NAME;
     for (const b of this.district.buildings) {
       if (pos.x > b.lot.x0 && pos.x < b.lot.x1 && pos.z > b.lot.z0 && pos.z < b.lot.z1) return `${b.name} yard`;
     }
-    return 'Streets';
+    return nearestProject(pos.x, pos.z).street;
   }
 
   publishDiagnostics() {

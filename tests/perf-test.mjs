@@ -34,9 +34,9 @@ for (const [label, width, height, dsf] of [['1440x900 @1x', 1440, 900, 1], ['Mac
     const p = g.player; p.teleport(-48, 0.1, 60, 0); g.cam.yaw = 0; g.cam.pitch = -0.02; p.giveWeapon(makeWeapon('carbine')); p.addAmmo('cell', 240);
     g.input.script = { moveY: 1, sprint: true, fire: true };
     out.street = { ...stat(await sample(8)), ...info() };
-    // plaza, looking across the whole district with every bot pulled close and fighting
-    p.teleport(0, 0.3, -6, 0); g.cam.yaw = 0.6; g.input.script = { fire: true, lookX: 0.01 };
-    g.match.bots.filter((b) => b.alive).forEach((b, i) => { const a = (i / 12) * 6.283; b.teleport(Math.cos(a) * 16, 0.3, -14 + Math.sin(a) * 16, 0); b.giveWeapon(makeWeapon(i % 2 ? 'smg' : 'carbine')); b.addAmmo('cell', 240); });
+    // a crossing next to the central tower, with every bot pulled close and fighting
+    p.teleport(-48, 0.1, 18, 0); g.cam.yaw = -0.9; g.input.script = { fire: true, lookX: 0.01 };
+    g.match.bots.filter((b) => b.alive).forEach((b, i) => { const pt = g.nav.randomPoint(g.rng, -48, 18, 14); if (pt) b.teleport(pt.x, pt.y + 0.1, pt.z, 0); b.giveWeapon(makeWeapon(i % 2 ? 'smg' : 'carbine')); b.addAmmo('cell', 240); });
     out.brawl = { ...stat(await sample(8)), ...info(), alive: g.aliveCount };
     // inside a building
     const b = g.district.buildings[0]; const d = b.doors[0]; p.teleport(d.x + (b.center.x - d.x) * 0.5, 0.4, d.z + (b.center.z - d.z) * 0.5, 0); g.input.script = { lookX: 0.012 };
