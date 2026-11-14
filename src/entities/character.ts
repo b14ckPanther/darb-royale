@@ -2,28 +2,25 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { decodeVanm, type VanmFile, type VanmClip } from './vanm';
+import { loadAnimSet, type AnimSet, type ClipMeta } from './danm';
 import { solveTwoBone, rotateWorld, setWorldQuaternion } from './ik';
-import { clamp, damp, dampAngle, angleDelta, lerp } from '../core/math';
-
-/** Rest hip heights of the rig the clips were authored on vs. this model. */
-const HIP_RETARGET = 0.9856 / 0.9129;
+import { clamp, damp, dampAngle, angleDelta, lerp, smoothstep } from '../core/math';
 
 export interface CharacterAssets {
   scene: THREE.Object3D;
-  anims: VanmFile;
+  /** CC0 shooter animation set retargeted onto this skeleton (see scripts/bake-anims.mjs and CREDITS.md). */
+  anims: AnimSet;
   height: number;
+  /** How a long gun sits in the hands, measured once from the set's shouldered pose (see calibrateGrip). */
+  grip?: { mountQ: THREE.Quaternion; leftQ: THREE.Quaternion };
 }
 
 export async function loadCharacterAssets(onProgress?: (f: number) => void): Promise<CharacterAssets> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const [gltf, animBuf] = await Promise.all([
+  const [gltf, anims] = await Promise.all([
     loader.loadAsync('./models/character.glb', (e) => onProgress?.(e.total ? e.loaded / e.total : 0)),
-    fetch('./models/character-anims.bin').then((r) => {
-      if (!r.ok) throw new Error('character animations missing');
-      return r.arrayBuffer();
-    }),
+    loadAnimSet(),
   ]);
   const scene = gltf.scene;
   scene.traverse((o) => {
@@ -40,10 +37,8 @@ export async function loadCharacterAssets(onProgress?: (f: number) => void): Pro
     }
   });
   const box = new THREE.Box3().setFromObject(scene);
-  return { scene, anims: decodeVanm(animBuf, HIP_RETARGET), height: box.max.y - box.min.y };
+  return { scene, anims, height: box.max.y - box.min.y };
 }
-
-export type Gait = 'idle' | 'walk' | 'run' | 'air' | 'swim' | 'sit' | 'drop' | 'land';
 
 export interface PoseInput {
   dt: number;
@@ -76,22 +71,23 @@ export interface PoseInput {
 }
 
 const BONES = ['Hips', 'Spine', 'Spine1', 'Chest', 'Neck', 'Head', 'ArmL', 'ForeArmL', 'HandL', 'ArmR', 'ForeArmR', 'HandR',
-  'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR'] as const;
+  'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR', 'LeftToeBase', 'RightToeBase'] as const;
 type BoneName = (typeof BONES)[number];
 
 const UP = new THREE.Vector3(0, 1, 0);
-const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion();
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _e = new THREE.Euler();
-const _cF = new THREE.Vector3(), _cL = new THREE.Vector3(), _cT = new THREE.Vector3(), _cP = new THREE.Vector3(), _cK = new THREE.Vector3(), _cC = new THREE.Vector3();
+const _cF = new THREE.Vector3(), _cP = new THREE.Vector3(), _cK = new THREE.Vector3();
 const _cQ = new THREE.Quaternion();
+const IDENTITY = new THREE.Quaternion();
 
 /** Weapon hold description, supplied by the weapon definition. */
 export interface HoldSpec {
   /** Local grip / support-hand points on the weapon model (weapon space: -Z forward, +Y up). */
   grip: THREE.Vector3;
   fore: THREE.Vector3;
-  /** Offset of the weapon origin from the chest anchor in aim space when shouldered. */
+  /** Offset of the weapon origin from the chest anchor in aim space when shouldered (unused by the clip-driven hold). */
   aimOffset: THREE.Vector3;
   /** First-person offset from the camera. */
   fpOffset: THREE.Vector3;
@@ -99,25 +95,35 @@ export interface HoldSpec {
 
 const DEFAULT_MUZZLE = new THREE.Vector3(0, 0.03, -0.55);
 /**
- * Hand bone orientation relative to the weapon. In this rig's rest pose the arms hang down, so a hand's
- * local -Y is the finger direction and +Z the thumb. Map fingers -> barrel forward (-Z), thumb -> up.
- */
-const HAND_GRIP_Q = new THREE.Quaternion().setFromRotationMatrix(
-  new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)),
-).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0)));
-/**
  * Where a held object sits in the palm, in hand-bone space (from the rig's own metadata: `extras.rig.grip`).
  * The right palm faces +X, the left one -X.
  */
 const PALM_R = new THREE.Vector3(0.03, -0.0937, 0.0207);
 const PALM_L = new THREE.Vector3(-0.03, -0.0937, 0.0207);
-const HAND_FORE_Q = new THREE.Quaternion().setFromRotationMatrix(
-  new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)),
-).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, -0.9, 0)));
+
+/** Clips that follow the gait cycle (their time comes from the shared stride phase, so feet stay in step). */
+const GAIT = new Set(['walk', 'run', 'sprint', 'crouchWalk', 'rifleWalk', 'rifleRun']);
+/** Upper-body clips placed by hand each frame instead of by the cross-fader. */
+const AIM_POSE = 'rifleFire', RELOAD = 'rifleReload';
+
+interface Player {
+  meta: ClipMeta;
+  lower: THREE.AnimationAction;
+  upper: THREE.AnimationAction;
+  /** Smoothed and target weights for the lower (legs) and upper (torso, arms) halves. */
+  wl: number; wu: number; tl: number; tu: number;
+  /** Rate of change of the smoothed weights (they follow their targets like a critically damped spring). */
+  vl: number; vu: number;
+  time: number;
+}
 
 /**
- * Animated character: plays the model's clips for locomotion and layers procedural crouch,
- * upper-body aiming and hand IK on top (the clip set has no crouch/aim/strafe animations).
+ * Animated character. Legs and torso are driven by the retargeted CC0 shooter set:
+ *   - legs: a stride-matched blend (idle / walk / jog / sprint, crouch idle / crouch-walk) whose cycle rate is derived
+ *     from the actual ground speed, so the feet do not slide;
+ *   - torso and arms: the same clips when unarmed, the rifle set (idle / walk / run / shouldered / reload) when armed;
+ *   - on top: the spine turns and pitches the upper body towards the camera's aim, the weapon (a child of the right
+ *     hand) is lined up with the aim, and the left hand is held on the weapon with IK.
  */
 export class CharacterRig {
   readonly root = new THREE.Group();
@@ -127,58 +133,53 @@ export class CharacterRig {
   readonly mixer: THREE.AnimationMixer;
   /**
    * Parent for the held weapon model. It is a child of the right-hand bone, so the weapon goes wherever that hand
-   * goes; the left hand is then brought to the weapon's fore-end with IK (see poseWeapon).
+   * goes; the left hand is then brought to the weapon with IK (see poseWeapon).
    */
   readonly weaponMount = new THREE.Group();
-  /** Desired weapon pose in world space for the current frame (what the right hand is steered towards). */
   private readonly wantPos = new THREE.Vector3();
   private readonly wantQuat = new THREE.Quaternion();
   private readonly armRestL = new THREE.Vector3();
   private readonly armRestR = new THREE.Vector3();
-  /** Diagnostics for tests and the lab: palm-to-grip and palm-to-fore-end distances after the last update (metres). */
+  /** Diagnostics for tests and the lab: palm-to-grip and left-palm-to-target distances after the last update (metres). */
   readonly holdError = { right: 0, left: 0 };
-  private actions = new Map<string, THREE.AnimationAction>();
-  private clips: Map<string, VanmClip>;
-  private current = '';
-  private gait: Gait = 'idle';
+  /** Where the left hand is being held this frame, in weapon space (the fore-end, or the magazine during a reload). */
+  readonly leftTarget = new THREE.Vector3();
+  /** Every bone of the skeleton and the pose the clips gave it this frame (see the note in update). */
+  private allBones: THREE.Bone[] = [];
+  private clean: Float32Array;
+  private players = new Map<string, Player>();
+  private list: Player[] = [];
+  /** Position in the stride cycle, 0..1 (0 = left foot about to plant, 0.5 = right foot). */
+  gaitPhase = 0;
+  /** Seconds per stride cycle chosen for the current speed (diagnostics). */
+  gaitPeriod = 1;
   private legYaw = 0;
-  private crouchAmt = 0;
+  private backward = false;
   private aimAmt = 0;
   private armedAmt = 0;
   private landT = 0;
   private lean = 0;
-  private bob = 0;
   private headScale = 1;
   private prevGrounded = true;
-  private footPhase = 0;
+  private fresh = true;
   /** Set when a foot plants; consumed by gameplay for footstep audio. */
   footstep = false;
   hold: HoldSpec | null = null;
   /** Muzzle position in weapon space. */
   muzzleLocal = DEFAULT_MUZZLE.clone();
-
-  /** Choose the weapon being held (null = unarmed) and seat it in the right hand. */
-  setHold(hold: HoldSpec | null, muzzle?: THREE.Vector3) {
-    this.hold = hold;
-    if (muzzle) this.muzzleLocal.copy(muzzle);
-    if (!hold) return;
-    // hand = weapon * [grip, HAND_GRIP_Q]  =>  weapon in hand space = inverse of that, with the grip in the palm
-    const m = this.weaponMount;
-    m.quaternion.copy(HAND_GRIP_Q).invert();
-    m.position.copy(PALM_R).sub(_v.copy(hold.grip).applyQuaternion(m.quaternion));
-  }
   /** World position of the weapon muzzle after the last update. */
   readonly muzzle = new THREE.Vector3();
   readonly headPos = new THREE.Vector3();
   yaw = 0;
   private dissolveUniform = { value: 0 };
-  private fpHidden = false;
   lodFar = false;
+  private grip: { mountQ: THREE.Quaternion; leftQ: THREE.Quaternion };
 
   constructor(assets: CharacterAssets) {
     this.model = SkeletonUtils.clone(assets.scene);
     this.root.add(this.model);
     this.model.traverse((o) => {
+      if ((o as THREE.Bone).isBone) this.allBones.push(o as THREE.Bone);
       if ((o as THREE.Bone).isBone && (BONES as readonly string[]).includes(o.name)) this.bones[o.name as BoneName] = o as THREE.Bone;
       const sm = o as THREE.SkinnedMesh;
       if (sm.isSkinnedMesh) {
@@ -187,45 +188,97 @@ export class CharacterRig {
         sm.material = Array.isArray(sm.material) ? sm.material.map((m) => m.clone()) : sm.material.clone();
       }
     });
-    this.clips = assets.anims.clips;
+    this.clean = new Float32Array(this.allBones.length * 4 + 3);
+    this.saveClean();
     this.mixer = new THREE.AnimationMixer(this.model);
-    for (const name of ['idle', 'walk', 'run', 'back', 'jump', 'fallIdle', 'land', 'swim', 'tread', 'sit', 'fall', 'runJump']) {
-      const c = this.clips.get(name);
-      if (!c) continue;
-      const a = this.mixer.clipAction(c.clip);
-      a.enabled = true;
-      a.setEffectiveWeight(0);
-      a.play();
-      this.actions.set(name, a);
+    for (const [name, c] of assets.anims.clips) {
+      const mk = (clip: THREE.AnimationClip) => {
+        const a = this.mixer.clipAction(clip);
+        a.setLoop(THREE.LoopRepeat, Infinity);
+        a.timeScale = 0; // clip time is set explicitly every frame (see update)
+        a.weight = 0;
+        a.play();
+        return a;
+      };
+      const p: Player = { meta: c.meta, lower: mk(c.lower), upper: mk(c.upper), wl: 0, wu: 0, tl: 0, tu: 0, vl: 0, vu: 0, time: 0 };
+      this.players.set(name, p);
+      this.list.push(p);
     }
-    this.play('idle', 0);
-    this.installDissolve();
+    for (const need of ['idle', 'walk', 'run', 'sprint', 'crouchIdle', 'crouchWalk', 'air', 'fall', 'swim', 'tread', 'drive', 'rifleIdle', 'rifleWalk', 'rifleRun', AIM_POSE, RELOAD]) {
+      if (!this.players.has(need)) throw new Error(`animation set is missing the "${need}" clip`);
+    }
     this.armRestL.copy(this.bones.ArmL.position);
     this.armRestR.copy(this.bones.ArmR.position);
+    this.grip = assets.grip ?? (assets.grip = this.calibrateGrip());
+    this.installDissolve();
     this.weaponMount.name = 'weaponMount';
     this.weaponMount.visible = false;
     this.bones.HandR.add(this.weaponMount);
+    this.setPoseNow('idle');
   }
 
-  private play(name: string, fade = 0.18) {
-    if (this.current === name) return;
-    const next = this.actions.get(name);
-    if (!next) return;
-    const prev = this.actions.get(this.current);
-    next.enabled = true;
-    if (name === 'land' || name === 'jump' || name === 'runJump') {
-      next.reset();
-      next.setLoop(THREE.LoopOnce, 1);
-      next.clampWhenFinished = true;
+  /**
+   * three.js only writes a bone when the blended clip value differs from the one it wrote last frame. Everything done
+   * to the skeleton after the clips (aim, IK, landing) would therefore pile up frame after frame whenever the clip
+   * pose stands still, as the shouldered pose does. So the clip pose is recorded right after the mixer runs and put
+   * back before it runs again.
+   */
+  private saveClean() {
+    const c = this.clean;
+    for (let i = 0; i < this.allBones.length; i++) this.allBones[i].quaternion.toArray(c, i * 4);
+    this.bones.Hips.position.toArray(c, this.allBones.length * 4);
+  }
+
+  private restoreClean() {
+    const c = this.clean;
+    for (let i = 0; i < this.allBones.length; i++) this.allBones[i].quaternion.fromArray(c, i * 4);
+    this.bones.Hips.position.fromArray(c, this.allBones.length * 4);
+  }
+
+  /** Put one clip on the whole body at time 0 and evaluate it (construction, calibration). */
+  private setPoseNow(name: string) {
+    for (const p of this.list) {
+      const w = p.meta.name === name ? 1 : 0;
+      p.wl = p.wu = p.tl = p.tu = w;
+      p.vl = p.vu = 0;
+      p.lower.weight = p.upper.weight = w;
+      p.lower.time = p.upper.time = p.time = 0;
     }
-    if (prev && fade > 0) {
-      next.setEffectiveWeight(1);
-      next.crossFadeFrom(prev, fade, false);
-    } else {
-      for (const a of this.actions.values()) a.setEffectiveWeight(0);
-      next.setEffectiveWeight(1);
-    }
-    this.current = name;
+    this.restoreClean();
+    this.mixer.update(0);
+    this.saveClean();
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * The rifle clips were authored around an imaginary rifle. Its barrel runs from the right palm to the left palm in
+   * the shouldered pose; from that, derive how our weapon model must sit in the right hand and how the left hand is
+   * turned relative to the weapon. Done once per skeleton and shared by every character.
+   */
+  private calibrateGrip() {
+    this.root.position.set(0, 0, 0);
+    this.root.quaternion.identity();
+    this.setPoseNow(AIM_POSE);
+    const b = this.bones;
+    const palmR = PALM_R.clone().applyMatrix4(b.HandR.matrixWorld), palmL = PALM_L.clone().applyMatrix4(b.HandL.matrixWorld);
+    const fwd = palmL.sub(palmR).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    // weapon space: +X right, +Y up, -Z forward
+    const weaponQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd.clone().negate()));
+    const mountQ = b.HandR.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(weaponQ);
+    const leftQ = weaponQ.clone().invert().multiply(b.HandL.getWorldQuaternion(new THREE.Quaternion()));
+    return { mountQ, leftQ };
+  }
+
+  /** Choose the weapon being held (null = unarmed) and seat it in the right hand. */
+  setHold(hold: HoldSpec | null, muzzle?: THREE.Vector3) {
+    this.hold = hold;
+    if (muzzle) this.muzzleLocal.copy(muzzle);
+    if (!hold) return;
+    const m = this.weaponMount;
+    m.quaternion.copy(this.grip.mountQ);
+    m.position.copy(PALM_R).sub(_v.copy(hold.grip).applyQuaternion(m.quaternion)); // the grip sits in the palm
   }
 
   // ------------------------------------------------------------- dissolve (elimination)
@@ -287,135 +340,215 @@ export class CharacterRig {
     this.root.visible = v; // the weapon is part of the rig's hierarchy and follows
   }
 
+  // ------------------------------------------------------------- clip selection
+
+  private want(name: string, lower: number, upper: number) {
+    const p = this.players.get(name)!;
+    p.tl += lower;
+    p.tu += upper;
+  }
+
+  /**
+   * Stride-matched forward gait for speed `v`: which two clips to blend, how much, and how long one stride cycle
+   * must take so that (blended stride length) / (cycle time) equals the ground speed.
+   */
+  private gait(v: number, crouch: boolean): { a: string; b: string | null; w: number; period: number; moving: number } {
+    const m = (n: string) => this.players.get(n)!.meta;
+    const moving = smoothstep(0.15, 0.7, v);
+    if (crouch) {
+      const c = m('crouchWalk');
+      return { a: 'crouchWalk', b: null, w: 0, period: c.stride! / Math.max(v, 0.25), moving };
+    }
+    // Each clip is used on its own, time-scaled, around its natural speed; blends only bridge the gaps between them
+    // (two clips whose feet land at different moments slide when mixed half and half).
+    const W = m('walk'), R = m('run'), S = m('sprint');
+    let a = 'walk', b: string | null = null, w = 0;
+    if (v > R.speed! * 1.18) { a = 'run'; b = 'sprint'; w = smoothstep(R.speed! * 1.18, S.speed! * 0.92, v); }
+    else if (v > W.speed! * 1.3) { b = 'run'; w = smoothstep(W.speed! * 1.3, R.speed! * 0.88, v); }
+    const A = m(a), stride = b ? lerp(A.stride!, m(b).stride!, w) : A.stride!;
+    if (w >= 1) { a = b!; b = null; w = 0; }
+    return { a, b, w, period: stride / Math.max(v, 0.25), moving };
+  }
+
   // ------------------------------------------------------------- update
 
   update(p: PoseInput) {
     const dt = p.dt;
     const b = this.bones;
-
-    // ---- pick the base clip
-    let name = 'idle';
-    let timeScale = 1;
     const moving = p.speed > 0.35;
-    // Legs follow the move direction; when moving backwards relative to the aim they run in reverse.
+    const special = p.seated || p.dropping || p.swimming;
+    const armed = p.armed && !special;
+
+    // ---- which way the hips face
     let targetLegYaw = this.legYaw;
-    let reverse = false;
-    if (p.seated) {
-      name = 'sit';
-      targetLegYaw = p.aimYaw;
-    } else if (p.dropping) {
-      name = 'fall';
-      targetLegYaw = p.aimYaw;
-    } else if (p.swimming) {
-      name = moving ? 'swim' : 'tread';
-      if (moving) targetLegYaw = p.moveYaw;
-    } else if (!p.grounded) {
-      name = 'fallIdle';
-      if (moving && !p.armed) targetLegYaw = p.moveYaw;
-    } else if (p.crouch) {
-      // Crouching is fully procedural (see applyCrouch): the clip underneath is just a calm upper body.
-      name = 'idle';
-      if (moving) {
-        if (p.armed && Math.abs(angleDelta(p.aimYaw, p.moveYaw)) > 1.75) targetLegYaw = p.moveYaw + Math.PI;
-        else targetLegYaw = p.moveYaw;
-      } else if (p.armed && Math.abs(angleDelta(this.legYaw, p.aimYaw)) > 0.9) targetLegYaw = p.aimYaw;
-    } else if (moving) {
+    if (p.seated || p.dropping) { targetLegYaw = p.aimYaw; this.backward = false; }
+    else if (p.swimming) { if (moving) targetLegYaw = p.moveYaw; this.backward = false; }
+    else if (moving) {
       if (p.armed) {
-        const rel = angleDelta(p.aimYaw, p.moveYaw);
-        if (Math.abs(rel) > 1.75) {
-          reverse = true;
-          targetLegYaw = p.moveYaw + Math.PI;
-        } else targetLegYaw = p.moveYaw;
-      } else targetLegYaw = p.moveYaw;
-      if (p.speed < 3.3) {
-        name = 'walk';
-        timeScale = clamp(p.speed / 1.6, 0.6, 1.9);
-      } else {
-        name = 'run';
-        timeScale = clamp(p.speed / 5.29, 0.75, 1.5);
-      }
-      if (reverse) {
-        if (name === 'walk') { name = 'back'; timeScale = clamp(p.speed / 1.01, 0.8, 2.3); }
-        else timeScale = -timeScale;
-      }
-    } else if (p.armed) targetLegYaw = this.legYaw + clamp(angleDelta(this.legYaw, p.aimYaw), -1, 1) * (Math.abs(angleDelta(this.legYaw, p.aimYaw)) > 0.9 ? 1 : 0);
+        // Legs run along the direction of travel and the torso turns back towards the aim. Past a right angle the
+        // legs face the other way and step backwards instead (with hysteresis so it does not flip-flop).
+        const rel = Math.abs(angleDelta(p.aimYaw, p.moveYaw));
+        if (this.backward ? rel < 1.4 : rel > 1.75) this.backward = !this.backward;
+        targetLegYaw = this.backward ? p.moveYaw + Math.PI : p.moveYaw;
+      } else { this.backward = false; targetLegYaw = p.moveYaw; }
+    } else {
+      this.backward = false;
+      if (p.armed && Math.abs(angleDelta(this.legYaw, p.aimYaw)) > 0.9) targetLegYaw = p.aimYaw;
+    }
 
-    if (!this.prevGrounded && p.grounded && !p.seated && !p.swimming) this.landT = 0.22;
-    this.prevGrounded = p.grounded;
-    this.landT = Math.max(0, this.landT - dt);
+    // ---- target clip weights
+    for (const pl of this.list) pl.tl = pl.tu = 0;
+    const g = this.gait(p.speed, p.crouch);
+    let stepping = false;
+    if (p.seated) this.want('drive', 1, 1);
+    else if (p.dropping) this.want('fall', 1, 1);
+    else if (p.swimming) this.want(moving ? 'swim' : 'tread', 1, 1);
+    else {
+      // legs
+      if (!p.grounded) this.want('air', 1, 0);
+      else {
+        stepping = g.moving > 0.5;
+        this.want(p.crouch ? 'crouchIdle' : 'idle', 1 - g.moving, 0);
+        this.want(g.a, g.moving * (1 - g.w), 0);
+        if (g.b) this.want(g.b, g.moving * g.w, 0);
+      }
+      // torso and arms
+      if (armed) {
+        if (!p.grounded) this.want('rifleIdle', 0, 1);
+        else {
+          const k = p.crouch ? 0 : smoothstep(2.9, 4.4, p.speed);
+          this.want('rifleIdle', 0, 1 - g.moving);
+          this.want('rifleWalk', 0, g.moving * (1 - k));
+          this.want('rifleRun', 0, g.moving * k);
+        }
+      } else for (const pl of this.list) pl.tu = pl.tl; // unarmed: the whole body plays the same clips
+    }
 
-    this.play(name, name === 'fallIdle' ? 0.12 : 0.2);
-    const act = this.actions.get(this.current);
-    if (act) act.timeScale = timeScale;
-    if (!this.lodFar || moving || this.current !== 'idle') this.mixer.update(dt);
+    // ---- cross-fade and evaluate
+    this.armedAmt = damp(this.armedAmt, armed ? 1 : 0, 12, dt);
+    this.aimAmt = damp(this.aimAmt, p.aim, 16, dt);
+    // Weights ease towards their targets like a critically damped spring: a blend starts and ends gently (about
+    // a quarter of a second end to end) instead of lurching off at full speed on its first frame.
+    const W = 16, h = Math.min(dt, 1 / 30);
+    let sl = 0, su = 0;
+    for (const pl of this.list) {
+      if (this.fresh) { pl.wl = pl.tl; pl.wu = pl.tu; pl.vl = pl.vu = 0; }
+      else {
+        pl.vl += (W * W * (pl.tl - pl.wl) - 2 * W * pl.vl) * h;
+        pl.vu += (W * W * (pl.tu - pl.wu) - 2 * W * pl.vu) * h;
+        pl.wl = clamp(pl.wl + pl.vl * h, 0, 1);
+        pl.wu = clamp(pl.wu + pl.vu * h, 0, 1);
+        if (pl.wl < 0.002 && pl.tl === 0) { pl.wl = 0; pl.vl = 0; }
+        if (pl.wu < 0.002 && pl.tu === 0) { pl.wu = 0; pl.vu = 0; }
+      }
+      sl += pl.wl; su += pl.wu;
+    }
+    this.fresh = false;
+    // ---- stride phase: advance at the rate that makes the stride cover the ground actually travelled. The stride
+    // is that of the clips on screen right now (their cross-faded weights), so a change of state never makes the
+    // outgoing clip race; the cadence is also capped at what legs can do.
+    this.footstep = false;
+    let strideSum = 0, strideW = 0;
+    for (const pl of this.list) if (pl.wl > 0 && pl.meta.stride) { strideSum += pl.wl * pl.meta.stride; strideW += pl.wl; }
+    this.gaitPeriod = Math.max(0.42, (strideW > 0 ? strideSum / strideW : g.period * Math.max(p.speed, 0.25)) / Math.max(p.speed, 0.25));
+    if (p.grounded && !special && p.speed > 0.05) {
+      const before = Math.floor(this.gaitPhase * 2);
+      this.gaitPhase += ((this.backward ? -1 : 1) * dt) / this.gaitPeriod;
+      this.gaitPhase -= Math.floor(this.gaitPhase);
+      if (stepping && Math.floor(this.gaitPhase * 2) !== before) this.footstep = true;
+    }
+    // shouldered pose and reload are laid over the torso directly from the aim amount / reload progress
+    const reloadW = armed && p.reloadT > 0 ? smoothstep(0, 0.1, p.reloadT) * (1 - smoothstep(0.86, 1, p.reloadT)) : 0;
+    const aimW = this.aimAmt * this.armedAmt * (1 - reloadW);
+    const baseU = (1 - aimW) * (1 - reloadW * this.armedAmt);
+    for (const pl of this.list) {
+      const name = pl.meta.name;
+      const wl = sl > 0 ? pl.wl / sl : 0;
+      let wu = su > 0 ? (pl.wu / su) * baseU : 0;
+      if (name === AIM_POSE) wu += aimW;
+      else if (name === RELOAD) wu += reloadW * this.armedAmt;
+      if (wl > 0 || wu > 0) {
+        if (GAIT.has(name)) pl.time = (((this.gaitPhase + (pl.meta.sync ?? 0)) % 1) + 1) % 1 * pl.meta.duration;
+        else if (name === AIM_POSE) pl.time = 0;
+        else if (name === RELOAD) pl.time = clamp(p.reloadT, 0, 0.999) * pl.meta.duration;
+        else pl.time = (pl.time + dt) % pl.meta.duration;
+        pl.lower.time = pl.upper.time = Math.min(pl.time, pl.meta.duration - 1e-4);
+      } else if (!pl.meta.loop) pl.time = 0;
+      pl.lower.weight = wl;
+      pl.upper.weight = wu;
+    }
+    this.restoreClean();
+    this.mixer.update(0);
+    this.saveClean();
     // shoulders back to their rest sockets (poseWeapon may slide them to help a hand reach)
     b.ArmL.position.copy(this.armRestL);
     b.ArmR.position.copy(this.armRestR);
 
-    // Footstep events from the gait cycle (two per loop).
-    this.footstep = false;
-    if (p.crouch && p.grounded) {
-      // crouch steps are reported by the procedural gait
-    } else if (p.grounded && moving && act && (name === 'walk' || name === 'run' || name === 'back')) {
-      const ph = ((act.time / act.getClip().duration) * 2) % 1;
-      if (Math.abs(ph - this.footPhase) > 0.5) this.footstep = true;
-      this.footPhase = ph;
-    }
+    if (!this.prevGrounded && p.grounded && !special) this.landT = 0.24;
+    this.prevGrounded = p.grounded;
+    this.landT = Math.max(0, this.landT - dt);
 
     // ---- root orientation
-    const turnRate = p.armed ? 14 : 11;
-    this.legYaw = dampAngle(this.legYaw, targetLegYaw, turnRate, dt);
+    this.legYaw = dampAngle(this.legYaw, targetLegYaw, p.armed ? 14 : 11, dt);
     this.yaw = this.legYaw;
     this.root.rotation.y = this.legYaw + Math.PI; // model faces +Z, world forward for yaw 0 is -Z
-
-    // ---- smoothed layer weights
-    this.crouchAmt = damp(this.crouchAmt, p.crouch && p.grounded ? 1 : 0, 12, dt);
-    this.armedAmt = damp(this.armedAmt, p.armed && !p.seated && !p.swimming && !p.dropping ? 1 : 0, 12, dt);
-    this.aimAmt = damp(this.aimAmt, p.aim, 16, dt);
     const targetLean = moving && p.grounded ? clamp(angleDelta(this.legYaw, targetLegYaw) * 0.5, -0.18, 0.18) : 0;
     this.lean = damp(this.lean, targetLean, 8, dt);
+    this.root.updateMatrixWorld(true);
 
     if (this.lodFar) {
-      // Distant characters: skip procedural layers, just place the weapon roughly.
-      this.root.updateMatrixWorld(true);
+      // Distant characters: clip pose only; the weapon rides in the right hand.
       this.headPos.setFromMatrixPosition(b.Head.matrixWorld);
-      if (this.hold && p.armed && !p.seated) this.poseWeapon(p, 1, true);
-      else { this.weaponMount.visible = false; this.muzzle.copy(this.headPos); }
+      this.weaponMount.visible = !!this.hold && armed;
+      if (this.weaponMount.visible) this.muzzle.copy(this.muzzleLocal).applyMatrix4(this.weaponMount.matrixWorld);
+      else this.muzzle.copy(this.headPos);
       return;
     }
 
-    // ---- crouch: an authored procedural pose and gait (hips low, torso forward, feet stepping with IK)
-    this.root.updateMatrixWorld(true);
-    if (this.crouchAmt > 0.004) this.applyCrouch(p, this.crouchAmt);
-    else if (this.landT > 0) {
-      // landing dip: bend the knees briefly
+    // ---- landing: a short knee bend with the feet kept where they touched down
+    if (this.landT > 0) {
       const footL = _v.setFromMatrixPosition(b.FootL.matrixWorld).clone();
       const footR = _v2.setFromMatrixPosition(b.FootR.matrixWorld).clone();
-      b.Hips.position.y -= Math.sin((this.landT / 0.22) * Math.PI) * 0.12;
+      b.Hips.position.y -= Math.sin((this.landT / 0.24) * Math.PI) * 0.13;
       b.Hips.updateMatrixWorld(true);
       const fwd = _v3.set(0, 0, 1).applyQuaternion(this.root.quaternion);
       solveTwoBone(b.ThighL, b.ShinL, b.FootL, footL, fwd);
       solveTwoBone(b.ThighR, b.ShinR, b.FootR, footR, fwd);
     }
 
-    // ---- upper body: twist from leg yaw to aim yaw, pitch with the aim
+    // ---- upper body follows the camera: turn from the hips' heading to the aim heading, and pitch with the aim
     const combat = this.armedAmt;
-    if (combat > 0.01 || p.firstPerson) {
-      const twist = clamp(angleDelta(this.legYaw, p.aimYaw), -1.9, 1.9) * Math.max(combat, p.firstPerson ? 1 : 0);
-      const pitch = p.aimPitch * (0.35 + 0.25 * this.aimAmt) * combat;
-      const third = twist / 3;
+    const follow = Math.max(combat, p.firstPerson ? 1 : 0);
+    if (follow > 0.01) {
+      const twist = clamp(angleDelta(this.legYaw, p.aimYaw), -1.75, 1.75) * follow;
+      const pitch = p.aimPitch * (0.45 + 0.4 * this.aimAmt) * combat;
       for (const bone of [b.Spine, b.Spine1, b.Chest]) {
-        rotateWorld(bone, _q.setFromAxisAngle(UP, third));
+        rotateWorld(bone, _q.setFromAxisAngle(UP, twist / 3));
         bone.updateMatrixWorld(true);
       }
-      // pitch about the character's aim-right axis
       const right = _v.set(1, 0, 0).applyAxisAngle(UP, p.aimYaw);
-      for (const bone of [b.Spine1, b.Chest]) {
-        rotateWorld(bone, _q.setFromAxisAngle(right, pitch / 2));
+      for (const bone of [b.Spine, b.Spine1, b.Chest]) {
+        rotateWorld(bone, _q.setFromAxisAngle(right, pitch / 3));
         bone.updateMatrixWorld(true);
       }
     } else if (Math.abs(this.lean) > 0.005) {
       b.Spine.quaternion.multiply(_q.setFromAxisAngle(_v.set(0, 0, 1), -this.lean));
+    }
+
+    // ---- head: look where the camera aims (armed) or straight ahead (crouched: the clip stares at the floor)
+    const crouchW = this.players.get('crouchIdle')!.lower.weight + this.players.get('crouchWalk')!.lower.weight;
+    const look = Math.max(combat, crouchW * 0.9);
+    if (look > 0.01 && !p.firstPerson) {
+      const want = _v3.set(0, 0, -1).applyQuaternion(this.aimQuat(combat > 0.5 ? p.aimYaw : this.legYaw, p.aimPitch * 0.6 * combat, _q));
+      for (const [bone, share] of [[b.Neck, 0.5], [b.Head, 1]] as const) {
+        bone.updateWorldMatrix(true, false);
+        const fwd = _v.set(0, 0, 1).transformDirection(b.Head.matrixWorld);
+        const ang = fwd.angleTo(want);
+        if (ang < 1e-3) break;
+        // at most 55 degrees, so the head never cranes past what a neck can do
+        rotateWorld(bone, _q2.setFromUnitVectors(fwd, want).slerp(IDENTITY, 1 - look * share * Math.min(1, 0.96 / ang)));
+        bone.updateMatrixWorld(true);
+      }
     }
 
     // ---- head hide for first person (scale the head bone away, keeps the body and shadow)
@@ -427,6 +560,15 @@ export class CharacterRig {
 
     b.Hips.updateMatrixWorld(true);
     this.headPos.setFromMatrixPosition(b.Head.matrixWorld);
+    if (p.firstPerson && p.camPos) {
+      // First person: the camera sits at a fixed eye height, the clips move the head (a crouch leans it well forward).
+      // Slide the whole body so its head is where the camera is, otherwise the view ends up inside the chest.
+      this.root.position.x += p.camPos.x - this.headPos.x;
+      this.root.position.z += p.camPos.z - this.headPos.z;
+      this.root.position.y += p.camPos.y + 0.04 - this.headPos.y;
+      this.root.updateMatrixWorld(true);
+      this.headPos.setFromMatrixPosition(b.Head.matrixWorld);
+    }
 
     // ---- weapon + arms
     if (this.hold && combat > 0.02) this.poseWeapon(p, combat);
@@ -458,180 +600,96 @@ export class CharacterRig {
   }
 
   /**
-   * Weapon handling. Order matters:
-   *   1. work out where the weapon should be this frame (shouldered / low ready / on the first-person camera);
-   *   2. steer the RIGHT HAND there with arm IK - the weapon is a child of that hand bone, so it follows the hand
-   *      exactly, including whenever the arm cannot quite reach;
-   *   3. bring the LEFT HAND to the weapon's fore-end with arm IK.
-   * `cheap` (distant characters) skips step 3.
+   * Weapon handling. The weapon is a child of the right-hand bone, so it is carried by whatever moves that hand:
+   *   third person - the rifle clips (carry, run, shoulder, reload); the barrel is then lined up with the aim by
+   *                  turning the chest and the right shoulder, never by moving the weapon in the hand;
+   *   first person - arm IK steers the hand so the weapon sits in front of the camera.
+   * Last, the left hand is brought onto the weapon with IK: on the fore-end, or on the magazine during a reload.
    */
-  private poseWeapon(p: PoseInput, combat: number, cheap = false) {
+  private poseWeapon(p: PoseInput, combat: number) {
     const b = this.bones;
     const hold = this.hold!;
     const mount = this.weaponMount;
     mount.visible = true;
     const aim = this.aimAmt;
-    const sprintLower = p.sprint && p.speed > 5.5 && aim < 0.3 ? 1 : 0;
-    this.bob = damp(this.bob, sprintLower, 10, p.dt);
-    const low = (1 - aim) * (0.55 + 0.45 * this.bob);
+    const rightDir = _v4.set(1, 0, 0).applyAxisAngle(UP, p.aimYaw);
+    const maxSlide = (p.firstPerson ? 0.6 : 0.16) * combat;
 
-    // ---- 1. desired weapon pose
-    // Orientation: aim direction, relaxed downward/inward when at low ready.
-    const pitch = p.aimPitch * (1 - low * 0.6) - low * 0.5;
-    const yaw = p.aimYaw + low * 0.42 + this.bob * 0.5;
-    const q = this.aimQuat(yaw, pitch, this.wantQuat);
-    q.multiply(_q3.setFromAxisAngle(_v.set(1, 0, 0), p.recoil * 0.07));
-    // Reload dip / heal lower
-    const dip = p.reloadT > 0 ? Math.sin(p.reloadT * Math.PI) : p.healing ? 1 : 0;
-    if (dip > 0) q.multiply(_q3.setFromEuler(_e.set(-0.5 * dip, 0.35 * dip, 0.5 * dip)));
-    const pos = this.wantPos;
     if (p.firstPerson && p.camPos && p.camQuat) {
-      // First person: the weapon is held relative to the camera so it always lines up with the crosshair.
+      // ---- first person: wanted weapon pose relative to the camera, then the right hand goes there
+      const low = (1 - aim) * 0.55;
+      const dip = p.reloadT > 0 ? Math.sin(p.reloadT * Math.PI) : p.healing ? 1 : 0;
       const cq = _q.copy(p.camQuat);
       const off = _v2.copy(hold.fpOffset);
       off.x += low * 0.05; off.y -= low * 0.09 + dip * 0.16; off.z += p.recoil * 0.05;
-      pos.copy(p.camPos).add(off.applyQuaternion(cq));
-      q.copy(cq).multiply(_q3.setFromEuler(_e.set(-low * 0.32 - dip * 0.5 + p.recoil * 0.05, low * 0.3 + dip * 0.3, dip * 0.4)));
+      const pos = this.wantPos.copy(p.camPos).add(off.applyQuaternion(cq));
+      const q = this.wantQuat.copy(cq).multiply(_q3.setFromEuler(_e.set(-low * 0.32 - dip * 0.5 + p.recoil * 0.05, low * 0.3 + dip * 0.3, dip * 0.4)));
+      const handQ = _q.copy(q).multiply(_q2.copy(mount.quaternion).invert());
+      const wrist = _v.copy(hold.grip).applyQuaternion(q).add(pos).sub(_v2.copy(PALM_R).applyQuaternion(handQ));
+      const poleR = _v3.set(0, -1, 0).addScaledVector(rightDir, 0.6).normalize();
+      this.reachAssist(b.ArmR, b.ForeArmR, b.HandR, wrist, maxSlide);
+      solveTwoBone(b.ArmR, b.ForeArmR, b.HandR, wrist, poleR, combat);
+      b.HandR.getWorldQuaternion(_q3);
+      setWorldQuaternion(b.HandR, _q3.slerp(handQ, combat));
+      b.HandR.updateMatrixWorld(true);
     } else {
-      pos.setFromMatrixPosition(b.Chest.matrixWorld);
-      const off = _v2.copy(hold.aimOffset);
-      off.y -= low * 0.2 + dip * 0.1; off.z += low * 0.04 + p.recoil * 0.035; off.x -= low * 0.03;
-      // anchor uses yaw only so the gun does not swing wildly with spine animation
-      pos.add(off.applyQuaternion(this.aimQuat(p.aimYaw, p.aimPitch * 0.75 * (1 - low * 0.5), _q)));
-      pos.y += 0.1;
+      // ---- third person: line the barrel up with the aim. Half the correction turns the chest, the rest the
+      // right shoulder; both are ancestors of the weapon, so the barrel turns by exactly the same rotation.
+      const w = aim * combat;
+      if (w > 0.001) {
+        const want = _v3.set(0, 0, -1).applyQuaternion(this.aimQuat(p.aimYaw, p.aimPitch, _q));
+        b.Chest.updateMatrixWorld(true);
+        let barrel = _v.set(0, 0, -1).transformDirection(mount.matrixWorld);
+        rotateWorld(b.Chest, _q2.setFromUnitVectors(barrel, want).slerp(IDENTITY, 1 - 0.5 * w));
+        b.Chest.updateMatrixWorld(true);
+        barrel = _v.set(0, 0, -1).transformDirection(mount.matrixWorld);
+        rotateWorld(b.ArmR, _q2.setFromUnitVectors(barrel, want).slerp(IDENTITY, 1 - w));
+        b.ArmR.updateMatrixWorld(true);
+      }
+      if (p.recoil > 0.001) {
+        rotateWorld(b.ArmR, _q2.setFromAxisAngle(rightDir, p.recoil * 0.05));
+        b.ArmR.updateMatrixWorld(true);
+      }
     }
 
-    // ---- 2. right hand: wrist position and rotation that put the palm on the grip of that pose
-    const handQ = _q.copy(q).multiply(HAND_GRIP_Q);
-    const wrist = _v.copy(hold.grip).applyQuaternion(q).add(pos).sub(_v2.copy(PALM_R).applyQuaternion(handQ));
-    const rightDir = _v4.set(1, 0, 0).applyAxisAngle(UP, p.aimYaw);
-    const poleR = _v3.set(0, -1, 0).addScaledVector(rightDir, 0.6).normalize();
-    const maxSlide = (p.firstPerson ? 0.45 : 0.07) * combat;
-    this.reachAssist(b.ArmR, b.ForeArmR, b.HandR, wrist, maxSlide);
-    solveTwoBone(b.ArmR, b.ForeArmR, b.HandR, wrist, poleR, combat);
-    b.HandR.getWorldQuaternion(_q3);
-    setWorldQuaternion(b.HandR, _q3.slerp(handQ, combat));
-    b.HandR.updateMatrixWorld(true); // carries the weapon with it
-
-    // ---- 3. left hand onto the fore-end of the weapon as it actually ended up
-    if (!cheap) {
-      const foreW = _v.copy(hold.fore).applyMatrix4(mount.matrixWorld);
-      const mountQ = mount.getWorldQuaternion(_q2);
-      const leftQ = _q.copy(mountQ).multiply(HAND_FORE_Q);
-      const wristL = _v2.copy(foreW).sub(_cP.copy(PALM_L).applyQuaternion(leftQ));
-      const poleL = _v3.set(0, -1, 0).addScaledVector(rightDir, -0.5).normalize();
-      this.reachAssist(b.ArmL, b.ForeArmL, b.HandL, wristL, maxSlide);
-      solveTwoBone(b.ArmL, b.ForeArmL, b.HandL, wristL, poleL, combat);
-      b.HandL.getWorldQuaternion(_q3);
-      setWorldQuaternion(b.HandL, _q3.slerp(leftQ, combat));
-      b.HandL.updateMatrixWorld(true);
-      this.holdError.left = _cK.copy(PALM_L).applyMatrix4(b.HandL.matrixWorld).distanceTo(foreW);
+    // ---- left hand: on the fore-end; during a reload it goes to the magazine, draws it down, seats a new one
+    const tgt = this.leftTarget.copy(hold.fore);
+    if (p.reloadT > 0) {
+      const t = p.reloadT;
+      const toMag = smoothstep(0.1, 0.28, t) * (1 - smoothstep(0.66, 0.86, t));
+      const pull = smoothstep(0.28, 0.4, t) * (1 - smoothstep(0.5, 0.64, t));
+      const mag = _cP.copy(hold.grip).lerp(hold.fore, 0.3);
+      mag.y -= 0.05 + pull * 0.13;
+      tgt.lerp(mag, toMag);
     }
+    const mountQ = mount.getWorldQuaternion(_q2);
+    const foreW = _v.copy(tgt).applyMatrix4(mount.matrixWorld);
+    const leftQ = _q.copy(mountQ).multiply(this.grip.leftQ);
+    const wristL = _v2.copy(foreW).sub(_cP.copy(PALM_L).applyQuaternion(leftQ));
+    const poleL = _v3.set(0, -1, 0).addScaledVector(rightDir, -0.5).normalize();
+    this.reachAssist(b.ArmL, b.ForeArmL, b.HandL, wristL, maxSlide);
+    solveTwoBone(b.ArmL, b.ForeArmL, b.HandL, wristL, poleL, combat);
+    b.HandL.getWorldQuaternion(_q4);
+    setWorldQuaternion(b.HandL, _q4.slerp(leftQ, combat));
+    b.HandL.updateMatrixWorld(true);
+    this.holdError.left = _cK.copy(PALM_L).applyMatrix4(b.HandL.matrixWorld).distanceTo(foreW);
     this.holdError.right = _cK.copy(PALM_R).applyMatrix4(b.HandR.matrixWorld).distanceTo(_cP.copy(hold.grip).applyMatrix4(mount.matrixWorld));
     this.muzzle.copy(this.muzzleLocal).applyMatrix4(mount.matrixWorld);
   }
 
-  // ------------------------------------------------------------- procedural crouch
-
-  private crouchPhase = 0;
-  private crouchMove = 0;
-  private crouchLastStep = 0;
-
-  /**
-   * Crouch pose and crouch-walk made in code for this game (the model's clip set has none).
-   * Hips sit low and slightly back, the spine curls forward with the head lifted to look ahead, and each foot
-   * runs a stance/swing cycle whose length matches the ground speed, so the feet plant instead of sliding.
-   */
-  private applyCrouch(p: PoseInput, w: number) {
-    const b = this.bones;
-    const dt = p.dt;
-    const speed = p.grounded ? p.speed : 0;
-    this.crouchMove = damp(this.crouchMove, speed > 0.25 ? 1 : 0, 10, dt);
-    const mv = this.crouchMove;
-    const STRIDE = 1.15; // metres travelled per full gait cycle
-    this.crouchPhase = (this.crouchPhase + (dt * speed) / STRIDE) % 1;
-    const ph = this.crouchPhase;
-
-    // character frame in world space
-    const ry = this.root.rotation.y;
-    const fwd = _cF.set(Math.sin(ry), 0, Math.cos(ry));
-    const left = _cL.set(Math.cos(ry), 0, -Math.sin(ry)); // the model's left side is +X
-    const travel = _cT.set(-Math.sin(p.moveYaw), 0, -Math.cos(p.moveYaw));
-    const base = this.root.position;
-
-    // ---- hips: low, a touch back, with a small bob and sway in step with the feet
-    const bob = Math.cos(ph * Math.PI * 4) * 0.022 * mv;
-    const sway = Math.sin(ph * Math.PI * 2) * 0.035 * mv;
-    const breathe = Math.sin(performance.now() * 0.0018) * 0.006 * (1 - mv);
-    const hips = b.Hips;
-    hips.position.x = lerp(hips.position.x, sway, w);
-    hips.position.y = lerp(hips.position.y, 0.5 + bob + breathe, w);
-    hips.position.z = lerp(hips.position.z, -0.06, w);
-    hips.quaternion.slerp(_cQ.setFromEuler(_e.set(0.34 + mv * 0.06, -0.16 * (1 - mv), sway * 0.9, 'YXZ')), w);
-    // spine curls forward, neck and head lift so the eyes stay on the horizon
-    b.Spine.quaternion.slerp(_cQ.setFromEuler(_e.set(0.2, 0.06 * (1 - mv), -sway * 0.6)), w);
-    b.Spine1.quaternion.slerp(_cQ.setFromEuler(_e.set(0.16, 0.05 * (1 - mv), 0)), w);
-    b.Chest.quaternion.slerp(_cQ.setFromEuler(_e.set(0.06, 0.05 * (1 - mv), 0)), w);
-    b.Neck.quaternion.slerp(_cQ.setFromEuler(_e.set(-0.3, 0, 0)), w);
-    b.Head.quaternion.slerp(_cQ.setFromEuler(_e.set(-0.34, 0, 0)), w);
-    hips.updateMatrixWorld(true);
-
-    // ---- feet: stance (planted, sliding back under the body) then swing (lift and reach forward)
-    const STANCE = 0.62;
-    const sweep = Math.min(0.7, (speed * STANCE * STRIDE) / Math.max(speed, 0.6)) * mv; // distance a planted foot travels
-    this.footstep = false;
-    for (let i = 0; i < 2; i++) {
-      const isLeft = i === 0;
-      const f = (ph + (isLeft ? 0 : 0.5)) % 1;
-      let along: number, lift = 0, heel = 0;
-      if (f < STANCE) along = 0.5 - f / STANCE; // +0.5 -> -0.5
-      else {
-        const u = (f - STANCE) / (1 - STANCE);
-        const e = u * u * (3 - 2 * u);
-        along = -0.5 + e;
-        lift = Math.sin(u * Math.PI) * 0.12 * mv;
-        heel = Math.sin(u * Math.PI) * 0.5 * mv;
-      }
-      // combat stance when still: lead foot forward and turned out, rear foot back
-      const side = isLeft ? 1 : -1;
-      const stagger = (isLeft ? 0.2 : -0.16) * (1 - mv);
-      const tgt = _cP.copy(base)
-        .addScaledVector(left, side * (0.19 + 0.03 * (1 - mv)))
-        .addScaledVector(fwd, stagger - 0.02)
-        .addScaledVector(travel, along * sweep);
-      tgt.y = base.y + 0.095 + lift;
-      const pole = _cK.copy(fwd).addScaledVector(left, side * 0.55).normalize();
-      const thigh = isLeft ? b.ThighL : b.ThighR, shin = isLeft ? b.ShinL : b.ShinR, foot = isLeft ? b.FootL : b.FootR;
-      solveTwoBone(thigh, shin, foot, tgt, pole, w);
-      // keep the sole flat on the ground (toes out a little), heel rising through the swing
-      _cQ.setFromEuler(_e.set(heel, ry + side * (0.22 + 0.2 * (1 - mv)), 0, 'YXZ'));
-      if (w > 0.6) setWorldQuaternion(foot, _cQ);
-      // report a footstep when a foot touches down
-      if (mv > 0.5 && f < 0.08 && this.crouchLastStep !== i + 1) { this.crouchLastStep = i + 1; this.footstep = true; }
-    }
-
-    // ---- unarmed: hands held ready in front of the chest instead of hanging
-    if (!p.armed) {
-      b.Chest.updateMatrixWorld(true);
-      const chest = _cC.setFromMatrixPosition(b.Chest.matrixWorld);
-      for (let i = 0; i < 2; i++) {
-        const isLeft = i === 0, side = isLeft ? 1 : -1;
-        const swing = Math.sin(ph * Math.PI * 2 + (isLeft ? Math.PI : 0)) * 0.07 * mv;
-        const tgt = _cP.copy(chest).addScaledVector(fwd, 0.24 + swing).addScaledVector(left, side * 0.2);
-        tgt.y -= 0.34;
-        const pole = _cK.set(0, -1, 0).addScaledVector(left, side * 0.8).addScaledVector(fwd, -0.3).normalize();
-        if (isLeft) solveTwoBone(b.ArmL, b.ForeArmL, b.HandL, tgt, pole, w);
-        else solveTwoBone(b.ArmR, b.ForeArmR, b.HandR, tgt, pole, w);
-      }
-    }
+  /** What is playing, for the lab readout and tests: clip weights on the legs and on the torso. */
+  describe(): string {
+    const part = (k: 'lower' | 'upper') => this.list.filter((p) => p[k].weight > 0.02).map((p) => `${p.meta.name} ${(p[k].weight * 100).toFixed(0)}%`).join(' + ') || '-';
+    return `legs       ${part('lower')}\ntorso      ${part('upper')}\nstride     ${this.gaitPeriod.toFixed(2)} s cycle${this.backward ? ' (stepping backwards)' : ''}`;
   }
 
   /** Snap smoothing state (after teleports / respawn). */
   snap(yaw: number) {
     this.legYaw = yaw;
     this.root.rotation.y = yaw + Math.PI;
-    this.crouchAmt = 0;
     this.landT = 0;
+    this.backward = false;
+    this.fresh = true;
   }
 
   dispose() {
@@ -643,4 +701,3 @@ export class CharacterRig {
     }
   }
 }
-
