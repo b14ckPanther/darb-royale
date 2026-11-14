@@ -158,8 +158,7 @@ export class Replay {
         const id = IDS[wi];
         const model = weaponModel(id);
         c.rig.weaponMount.add(model);
-        c.rig.hold = WEAPONS[id].hold;
-        c.rig.muzzleLocal.copy(WEAPONS[id].muzzle);
+        c.rig.setHold(WEAPONS[id].hold, WEAPONS[id].muzzle);
         this.temp.push({ c, model });
       }
     });

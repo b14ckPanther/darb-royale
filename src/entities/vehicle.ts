@@ -446,6 +446,20 @@ export class Vehicle {
     if (emit) g.events.emit('vehicle', { type: 'exit', pos: this.pos.clone() });
   }
 
+  /** Set the driving inputs directly (bots, the animation lab). */
+  drive(throttle: number, steer: number, handbrake = false) {
+    this.throttle = clamp(throttle, -1, 1);
+    this.steerIn = clamp(steer, -1, 1);
+    this.handbrake = handbrake;
+  }
+
+  /** One line per wheel for the lab readout: spin angle, steer angle, suspension length. */
+  wheelReadout(): string {
+    const c = this.car.ctrl;
+    const susp = [0, 1, 2, 3].map((i) => ((c.wheelSuspensionLength(i) ?? 0) * 100).toFixed(0)).join(' ');
+    return `steer ${((this.car.steer * 180) / Math.PI).toFixed(0)}°  wheel ${((this.speed / this.assets.wheelRadius / (Math.PI * 2)) * 60).toFixed(0)} rpm  suspension ${susp} cm`;
+  }
+
   /** Player input while driving. Returns true (on-foot control is skipped). */
   control(i: Intents, dt: number): boolean {
     const g = this.g;
