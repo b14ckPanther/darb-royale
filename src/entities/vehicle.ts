@@ -371,6 +371,14 @@ export class Vehicle {
   private lookIdle = 0;
   private crashCd = 0;
   private farLod = false;
+  /**
+   * A driver who was killed at the wheel. They are no longer the driver as far as the game is concerned, but the
+   * body stays in the seat while it dissolves instead of being teleported out to stand beside the car.
+   */
+  private corpse: Combatant | null = null;
+  private corpseT = 0;
+  /** The seat the driver's hips are placed on, in car space. */
+  static readonly SEAT = new THREE.Vector3(-0.39, -0.17, 0.22);
   body: RAPIER.RigidBody;
 
   constructor(private g: Game, private assets: CarAssets) {
@@ -416,6 +424,7 @@ export class Vehicle {
 
   reset() {
     if (this.driver) this.eject(false);
+    this.clearCorpse();
     this.car.place(this.spawn.x, this.spawn.y, this.spawn.z, this.spawn.yaw);
     this.hp = this.maxHp;
     this.destroyed = false;
@@ -478,7 +487,11 @@ export class Vehicle {
       placed = true;
       break;
     }
-    if (!placed) c.teleport(this.pos.x, this.pos.y + 1.7, this.pos.z, this.yaw); // onto the roof as a last resort
+    if (!placed) {
+      // Last resort: the roof - unless the car is gone (destroyed), in which case the ground where it stood.
+      if (this.destroyed) c.teleport(this.pos.x, g.physics.groundY(this.pos.x, this.pos.z, this.pos.y + 2.2, FILTER.worldOnly) + 0.05, this.pos.z, this.yaw);
+      else c.teleport(this.pos.x, this.pos.y + 1.7, this.pos.z, this.yaw);
+    }
     c.vehicle = null;
     c.seated = false;
     c.motor.frozen = false;
@@ -494,6 +507,32 @@ export class Vehicle {
       audio.setEngine(null);
     }
     if (emit) g.events.emit('vehicle', { type: 'exit', pos: this.pos.clone() });
+  }
+
+  /** The driver has been killed: hand the car back, but leave the body in the seat until it has dissolved. */
+  private releaseDead() {
+    const c = this.driver;
+    if (!c) return;
+    this.driver = null;
+    c.vehicle = null;
+    this.throttle = this.steerIn = 0;
+    this.corpse = c;
+    this.corpseT = 1.3;
+    if (c.isPlayer) audio.setEngine(null);
+  }
+
+  private clearCorpse() {
+    const c = this.corpse;
+    if (!c) return;
+    this.corpse = null;
+    c.seated = false;
+    c.rig.root.quaternion.identity();
+    if (c.isPlayer) { this.g.cam.distScale = 1; this.g.cam.excludeBody = null; }
+  }
+
+  /** World position of the driver's seat (tests, replay checks). */
+  seatWorld(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(Vehicle.SEAT).applyQuaternion(this.root.quaternion).add(this.root.position);
   }
 
   private readWheels(snap = false) {
@@ -560,6 +599,7 @@ export class Vehicle {
   private destroy(by: Combatant | null) {
     const g = this.g;
     this.destroyed = true;
+    this.clearCorpse();
     const d = this.driver;
     if (d) { this.eject(false); g.combat.damage(d, 45, by, { cause: 'explosion', weapon: 'Toyota blast' }); }
     g.combat.explode(this.pos.clone().setY(this.pos.y + 0.6), 5.5, 70, by, 'Toyota blast');
@@ -578,8 +618,14 @@ export class Vehicle {
     this.prevPos.copy(this.pos);
     this.prevQuat.copy(this.quat);
     const occupied = !!this.driver && this.driver.alive;
-    if (this.driver && !this.driver.alive) { const d = this.driver; this.eject(false); d.motor.setEnabled(false); }
-    car.drive(occupied ? this.throttle : 0, occupied ? this.steerIn : 0, occupied ? this.handbrake : Math.abs(car.speed) < 0.5, dt);
+    if (this.driver && !this.driver.alive) this.releaseDead();
+    if (this.corpse) {
+      this.corpseT -= dt;
+      this.corpse.motor.pos.copy(this.pos);
+      if (this.corpseT <= 0 || this.corpse.alive) this.clearCorpse();
+    }
+    // nobody at the wheel: the car brakes to a stop (hard, if its driver has just been killed)
+    car.drive(occupied ? this.throttle : 0, occupied ? this.steerIn : 0, occupied ? this.handbrake : !!this.corpse || Math.abs(car.speed) < 0.5, dt);
     this.readWheels();
     const t = this.body.translation(), r = this.body.rotation();
     this.pos.set(t.x, t.y, t.z);
@@ -693,11 +739,8 @@ export class Vehicle {
     this.lampMat.opacity = damp(this.lampMat.opacity, occupied ? 1 : 0, 6, dt);
     if (this.tailMat) this.tailMat.emissiveIntensity = occupied ? (this.throttle < -0.05 && this.speed > 0.5 ? 5 : 1.4) : 0.5;
 
-    if (d) {
-      // seat the driver: hips on the left seat, body following the car's tilt
-      _v.set(-0.39, -0.17, 0.22).applyQuaternion(this.root.quaternion).add(this.root.position);
-      d.renderPos.copy(_v);
-    }
+    const seated = d ?? this.corpse;
+    if (seated) seated.renderPos.copy(this.seatWorld(_v)); // hips on the left seat, body following the car's tilt
 
     // tyre smoke + skid sound
     const lv = this.body.linvel();
@@ -728,7 +771,7 @@ export class Vehicle {
 
   /** After the driver's rig has been posed: lean it with the car and hide it in first person. */
   afterVisual() {
-    const d = this.driver;
+    const d = this.driver ?? this.corpse;
     if (!d || this.destroyed) return;
     _q.copy(this.root.quaternion).multiply(_q2.setFromAxisAngle(Y_AXIS, Math.PI));
     d.rig.root.quaternion.copy(_q);

@@ -258,3 +258,25 @@ One commit per problem. Verification by frame sequences, not stills; `/lab` page
   picture (side-on render: dark tyre ring, lighter rim), spin (model roll = physics roll, roll × radius = ground
   covered within 8%, inner ≠ outer in a circle), steering (front = physics angle, rear straight), suspension.
 - The wheels are small for the body (44 cm outer diameter); that is the model's own geometry and is left as is.
+
+### 5. Death camera shows me driving in the air — FIXED (three causes)
+- Reproduced with `artifacts/strips/p5-car-blown.jpg`: the car is destroyed under the player, the player is killed on
+  foot a second later, and the replay shows them in the driving pose gliding down the street with no car.
+  1. `Replay.update` restored the car's recorded transform only `if (v && !v.destroyed)`, and a destroyed car's model
+     is hidden. Every combatant IS restored from the recording, so a driver recorded in the seat was drawn seated with
+     nothing under them. Now the car's visibility is recorded per frame (`CAR_STRIDE` 8) and restored with its
+     (interpolated) transform, seated combatants are put on the replayed car's seat, and `finish()` puts the car back
+     to its present state. Getting in/out is a cut (`rig.snap`), as it is live.
+  2. Reverse case: a driver killed at the wheel was `eject`ed (teleported to stand beside the car, or onto its roof)
+     while dissolving. `Vehicle.releaseDead` now hands the car back but keeps the body as `corpse` in the seat for
+     1.3 s; the car brakes to a stop. Eject's last resort is the ground, not the roof, when the car no longer exists.
+  3. Found on the way: any elimination in the 1.7 s between the player's death and the replay replaced `lastKill`, so
+     the "final elimination" replay could be about two bots somewhere else. The player's own death is now kept.
+- `tests/death-cam-test.mjs` (in `npm test`): on-foot / car-destroyed / in-car, every frame from the kill to the end
+  of the replay: seated pose ⇒ car visible and body within 25 cm of its seat; on foot ⇒ within 30 cm of the ground;
+  replay subject is the player even though a rival is eliminated right after. Fails on the pre-fix code.
+
+### Pass 3 status
+All five done and committed one by one. `npm test` = 16 tests, all green. Lab: http://127.0.0.1:5188/lab
+Open / not done: see the final report (no CC0 run-speed strafe or aim-offset clips exist; wheels are small because the
+model's are; replay does not spin the wheels; nothing in this pass was judged by a person yet).
