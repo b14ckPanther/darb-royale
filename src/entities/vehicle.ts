@@ -158,19 +158,56 @@ async function loadCarModel(url: string): Promise<CarAssets> {
       }
     }
   }
+  // The model's wheel is ONE mesh with one material: tyre and alloy face together (their difference lived in a
+  // texture the files no longer carry). Split it by radius: the alloy face is a thin disc on the outside, the tyre is
+  // the part that spans the wheel's full width, so the tyre starts at the smallest radius from which the mesh is
+  // full-width all the way out. Rubber and alloy then get their own materials.
+  const rubber = tyre.mat.clone();
+  rubber.name = 'tyre';
+  rubber.color.set(0x0b0c0c); rubber.roughness = 0.94; rubber.metalness = 0;
+  const alloy = tyre.mat.clone();
+  alloy.name = 'alloy';
+  alloy.color.set(0xc9d0cd); alloy.roughness = 0.36; alloy.metalness = 0.6; // part diffuse, so the rim still reads on the car's shadow side at night
+  const BINS = 20;
+  const tyreInner = (data: number[]) => {
+    const lo = new Array(BINS).fill(Infinity), hi = new Array(BINS).fill(-Infinity);
+    let x0 = Infinity, x1 = -Infinity;
+    for (let i = 0; i < data.length; i += 6) {
+      const bin = Math.min(BINS - 1, Math.floor((Math.hypot(data[i + 1], data[i + 2]) / radius) * BINS));
+      lo[bin] = Math.min(lo[bin], data[i]); hi[bin] = Math.max(hi[bin], data[i]);
+      x0 = Math.min(x0, data[i]); x1 = Math.max(x1, data[i]);
+    }
+    let bin = BINS;
+    while (bin > BINS / 2 && (lo[bin - 1] === Infinity || hi[bin - 1] - lo[bin - 1] > 0.6 * (x1 - x0))) bin--;
+    return (bin / BINS) * radius;
+  };
+  const makeMesh = (data: number[], mat: THREE.Material, k: number) => {
+    const g = new THREE.BufferGeometry();
+    const n = data.length / 6;
+    const p = new Float32Array(n * 3), nn = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { p.set(data.slice(i * 6, i * 6 + 3), i * 3); nn.set(data.slice(i * 6 + 3, i * 6 + 6), i * 3); }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = true;
+    mesh.name = `fx:car-wheel${k}`;
+    return mesh;
+  };
   const wheels = wheelParts.map((parts, k) => {
     const grp = new THREE.Group();
     for (const [mat, data] of parts) {
-      const g = new THREE.BufferGeometry();
-      const n = data.length / 6;
-      const p = new Float32Array(n * 3), nn = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { p.set(data.slice(i * 6, i * 6 + 3), i * 3); nn.set(data.slice(i * 6 + 3, i * 6 + 6), i * 3); }
-      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
-      const mesh = new THREE.Mesh(g, mat);
-      mesh.castShadow = true;
-      mesh.name = `fx:car-wheel${k}`;
-      grp.add(mesh);
+      if (mat !== tyre.mat) { grp.add(makeMesh(data, mat, k)); continue; }
+      const inner = tyreInner(data) - 0.002;
+      const tyreData: number[] = [], rimData: number[] = [];
+      for (let i = 0; i < data.length; i += 18) {
+        // one triangle = 3 vertices of 6 numbers; it is tyre when its centre lies outside the rim
+        const cy = (data[i + 1] + data[i + 7] + data[i + 13]) / 3, cz = (data[i + 2] + data[i + 8] + data[i + 14]) / 3;
+        const out = Math.hypot(cy, cz) >= inner ? tyreData : rimData;
+        for (let j = 0; j < 18; j++) out.push(data[i + j]);
+      }
+      if (tyreData.length) grp.add(makeMesh(tyreData, rubber, k));
+      if (rimData.length) grp.add(makeMesh(rimData, alloy, k));
+      grp.userData.tyreInner = inner;
     }
     return grp;
   });
@@ -184,9 +221,16 @@ async function loadCarModel(url: string): Promise<CarAssets> {
     if (mt.name.includes('glass')) { mt.transparent = true; mt.depthWrite = false; mt.roughness = 0.05; if (mt.name === 'clearglass' || mt.name === 'greenglass') mt.opacity = Math.min(mt.opacity, 0.32); }
     if (mt.name === 'interior' || mt.name === 'lambert1') { mt.color.set(mt.name === 'interior' ? 0x23302a : 0x1a211e); mt.roughness = 0.85; mt.metalness = 0; mt.envMapIntensity = 0.4; }
     if (/^Material__/.test(mt.name)) { mt.color.multiplyScalar(0.55); mt.envMapIntensity = 0.5; }
+    // The model files carry no colours or textures at all (every material is plain white), so each one is given its
+    // look here (tyre rubber and wheel alloy are set where the wheel mesh is split, above).
+    if (mt.name === 'black') { mt.color.set(0x0a0d0c); mt.roughness = 0.62; mt.metalness = 0.1; mt.envMapIntensity = 0.5; }
+    if (mt.name === 'brakedisk') { mt.color.set(0x6a706e); mt.roughness = 0.42; mt.metalness = 0.9; }
+    if (mt.name === 'mirror') { mt.color.set(0xdfe6e3); mt.roughness = 0.04; mt.metalness = 1; mt.envMapIntensity = 1.6; }
     if (mt.name === 'redglass') { mt.emissive.set(0xff2a1a); mt.emissiveIntensity = 0.6; }
     if (mt.name === 'orangeglass') { mt.emissive.set(0xff8a2a); mt.emissiveIntensity = 0.3; }
   }
+  rubber.envMapIntensity = 0.22;
+  alloy.envMapIntensity = 1.3;
   return { body, wheels, wheelCenters: centers, wheelRadius: radius, hullPoints: new Float32Array(hull), size };
 }
 
@@ -294,8 +338,14 @@ export class CarBody {
 export class Vehicle {
   car: CarBody;
   root = new THREE.Group();
-  private wheelMeshes: THREE.Group[] = [];
-  private wheelSpin = 0;
+  /** One holder per wheel (front-left, front-right, rear-left, rear-right), in the same order as the physics wheels. */
+  readonly wheelMeshes: THREE.Group[] = [];
+  /**
+   * What each PHYSICS wheel is doing, read from the vehicle controller after every physics step: rolling angle,
+   * steering angle, suspension length. Kept for the last two steps so the visuals interpolate between them.
+   */
+  private wheelNow = new Float32Array(12);
+  private wheelPrev = new Float32Array(12);
   driver: Combatant | null = null;
   hp: number = CAR.hp;
   readonly maxHp: number = CAR.hp;
@@ -446,6 +496,23 @@ export class Vehicle {
     if (emit) g.events.emit('vehicle', { type: 'exit', pos: this.pos.clone() });
   }
 
+  private readWheels(snap = false) {
+    const c = this.car.ctrl;
+    this.wheelPrev.set(this.wheelNow);
+    for (let i = 0; i < 4; i++) {
+      this.wheelNow[i * 3] = c.wheelRotation(i) ?? 0;
+      this.wheelNow[i * 3 + 1] = c.wheelSteering(i) ?? 0;
+      this.wheelNow[i * 3 + 2] = c.wheelSuspensionLength(i) ?? CAR.suspRest;
+    }
+    if (snap) this.wheelPrev.set(this.wheelNow);
+  }
+
+  /** Physics state of wheel `i` (tests, lab): rolling angle (rad), steering angle (rad), suspension length (m), on the ground? */
+  wheelState(i: number) {
+    const c = this.car.ctrl;
+    return { rotation: c.wheelRotation(i) ?? 0, steering: c.wheelSteering(i) ?? 0, suspension: c.wheelSuspensionLength(i) ?? 0, contact: c.wheelIsInContact(i) };
+  }
+
   /** Set the driving inputs directly (bots, the animation lab). */
   drive(throttle: number, steer: number, handbrake = false) {
     this.throttle = clamp(throttle, -1, 1);
@@ -457,7 +524,8 @@ export class Vehicle {
   wheelReadout(): string {
     const c = this.car.ctrl;
     const susp = [0, 1, 2, 3].map((i) => ((c.wheelSuspensionLength(i) ?? 0) * 100).toFixed(0)).join(' ');
-    return `steer ${((this.car.steer * 180) / Math.PI).toFixed(0)}°  wheel ${((this.speed / this.assets.wheelRadius / (Math.PI * 2)) * 60).toFixed(0)} rpm  suspension ${susp} cm`;
+    const rpm = [0, 1, 2, 3].map((i) => Math.abs(((this.wheelNow[i * 3] - this.wheelPrev[i * 3]) * 60 * 60) / (Math.PI * 2)).toFixed(0)).join(' ');
+    return `steer ${((this.car.steer * 180) / Math.PI).toFixed(0)}°\n           wheels ${rpm} rpm (FL FR RL RR)\n           suspension ${susp} cm`;
   }
 
   /** Player input while driving. Returns true (on-foot control is skipped). */
@@ -512,6 +580,7 @@ export class Vehicle {
     const occupied = !!this.driver && this.driver.alive;
     if (this.driver && !this.driver.alive) { const d = this.driver; this.eject(false); d.motor.setEnabled(false); }
     car.drive(occupied ? this.throttle : 0, occupied ? this.steerIn : 0, occupied ? this.handbrake : Math.abs(car.speed) < 0.5, dt);
+    this.readWheels();
     const t = this.body.translation(), r = this.body.rotation();
     this.pos.set(t.x, t.y, t.z);
     this.quat.set(r.x, r.y, r.z, r.w);
@@ -604,16 +673,19 @@ export class Vehicle {
       }
     }
     // the hull's origin is the model's ground point; the body origin is the same point
-    const c = this.car.ctrl;
-    this.wheelSpin += (this.speed / this.assets.wheelRadius) * dt;
+    // Each wheel model follows its own physics wheel: it rolls by that wheel's rotation (inner and outer wheels turn
+    // at different rates in a corner), turns by that wheel's steering angle and rides up and down on its suspension.
     for (let i = 0; i < 4; i++) {
       const holder = this.wheelMeshes[i];
       const base = this.assets.wheelCenters[i];
-      const len = c.wheelSuspensionLength(i) ?? CAR.suspRest;
+      const o = i * 3;
+      const roll = lerp(this.wheelPrev[o], this.wheelNow[o], alpha);
+      const steer = lerp(this.wheelPrev[o + 1], this.wheelNow[o + 1], alpha);
+      const len = lerp(this.wheelPrev[o + 2], this.wheelNow[o + 2], alpha);
       holder.position.set(base.x, base.y + CAR.suspRest - len, base.z);
       holder.rotation.set(0, 0, 0);
-      holder.rotateY(i < 2 ? this.car.steer : 0);
-      holder.rotateX(-this.wheelSpin);
+      holder.rotateY(steer);
+      holder.rotateX(roll);
     }
     const d = this.driver;
     const occupied = !!d;
