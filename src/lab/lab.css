@@ -1,0 +1,50 @@
+/* Animation lab panel (/lab). A tool surface: dense, quiet, readable over a 3D view. */
+.lab {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  width: 292px;
+  overflow-y: auto;
+  padding: 14px 14px 10px;
+  background: rgba(9, 16, 14, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  color: #dfe7e3;
+  font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  z-index: 50;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lab header h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: 0.01em; color: #fff; }
+.lab header p { margin: 4px 0 10px; font-size: 12px; color: #93a39c; }
+.lab section { padding: 9px 0 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.lab h2 { margin: 0 0 7px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: #8fa199; display: flex; justify-content: space-between; }
+.lab h2 output { color: #dfe7e3; font-variant-numeric: tabular-nums; }
+.lab .row { display: flex; flex-wrap: wrap; gap: 5px; }
+.lab button {
+  appearance: none;
+  padding: 6px 9px;
+  min-height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.lab button:hover { background: rgba(255, 255, 255, 0.1); }
+.lab button:focus-visible { outline: 2px solid #ffc45e; outline-offset: 1px; }
+.lab button[aria-pressed='true'] { background: #ffc45e; border-color: #ffc45e; color: #14110a; font-weight: 600; }
+.lab input[type='range'] { width: 100%; accent-color: #ffc45e; }
+.lab .readout {
+  margin: 0;
+  padding: 9px 0 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #a9b8b1;
+  white-space: pre-wrap;
+}
+@media (max-width: 720px) {
+  .lab { top: auto; right: 12px; width: auto; max-height: 46vh; }
+}

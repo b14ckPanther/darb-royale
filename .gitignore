@@ -4,3 +4,6 @@ artifacts/pass-*
 artifacts/shots
 .DS_Store
 *.log
+artifacts/flicker
+artifacts/strips
+artifacts/lab

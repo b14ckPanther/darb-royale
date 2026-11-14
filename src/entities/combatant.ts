@@ -69,7 +69,6 @@ export class Combatant {
     this.motor = new Motor(physics, groupBit, this);
     this.rig = new CharacterRig(assets);
     scene.add(this.rig.root);
-    scene.add(this.rig.weaponMount);
     this.pose = {
       dt: 0, speed: 0, moveYaw: 0, aimYaw: 0, aimPitch: 0, grounded: true, swimming: false, crouch: false, sprint: false,
       armed: false, aim: 0, seated: false, dropping: false, vy: 0, recoil: 0, firstPerson: false, reloadT: 0, healing: false,
@@ -147,9 +146,8 @@ export class Combatant {
       w.model.position.set(0, 0, 0);
       w.model.rotation.set(0, 0, 0);
       w.model.scale.setScalar(1);
-      this.rig.hold = w.def.hold;
-      this.rig.muzzleLocal.copy(w.def.muzzle);
-    } else this.rig.hold = null;
+      this.rig.setHold(w.def.hold, w.def.muzzle);
+    } else this.rig.setHold(null);
     this.armed = !!w;
   }
 
