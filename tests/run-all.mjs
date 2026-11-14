@@ -14,6 +14,7 @@ const tests = [
   ['autoplayer full matches', 'tests/autoplay.mjs', ['3', '5']],
   ['weapon stays in the hands (every state, both views)', 'tests/weapon-attach-test.mjs', []],
   ['animation (feet do not slide, blends do not pop)', 'tests/animation-test.mjs', []],
+  ['Toyota wheels (tyres shown, bound to physics wheels)', 'tests/wheels-test.mjs', []],
   ['flicker (black patches / NaN pixels in recorded frames)', 'tests/flicker-test.mjs', []],
   ['performance (60 fps, live match)', 'tests/perf-test.mjs', ['high']],
 ];
