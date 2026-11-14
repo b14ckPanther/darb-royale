@@ -175,3 +175,28 @@ preview server (real-input, edge-cases, smoothness, drive, weapons, wall test, p
 Not done / open: nothing committed to git; audio never listened to by a person; gamepad only simulated; independent code
 review never completed (usage limits) and was replaced by `tests/edge-cases.mjs`; project names are still placeholders
 (user asked whether they were from their GitHub — they are not; offered to fill them in).
+
+## Pass 3 — five problems from the owner's hand playtest (started 2026-11-14)
+
+Order fixed by the owner: 1 black spots, 2 weapon in hands, 3 animation set, 4 Toyota wheels, 5 death camera.
+One commit per problem. Verification by frame sequences, not stills; `/lab` page for the owner to judge motion.
+
+### 1. Flickering black spots — FIXED
+- Symptom reproduced: a black block covering up to half the screen for exactly one frame, about once every 500 frames
+  at retina resolution (never seen at device-pixel-ratio 1, which is why earlier test runs missed it).
+- Chain of cause: stair / extruded profiles with collinear corners are triangulated into zero-area triangles; three.js
+  gives those zero-length normals; 4x MSAA occasionally catches one as a sliver; `normalize(vec3(0))` in the standard
+  shader is NaN; the hemisphere-light term (the only lighting term without a clamp) carries it into the HDR buffer;
+  the bloom mip chain spreads one NaN texel over the coarsest mip, i.e. a block hundreds of pixels wide.
+- Bisect notes: MSAA 0 or 2 = gone, flat shading on that mesh = gone, hiding the hemisphere light = gone (program
+  changes), bloom intensity 0 = NOT gone (NaN * 0 is still NaN). Centroid interpolation of the normal did not help
+  (the vertex normals themselves were zero) and was reverted.
+- Fix: `repairDegenerateNormals` in `src/world/kit.ts`, called from the kit's geometry intake (`normalise`). The
+  degenerate triangles stay (no T-junctions) and take the normal of the face they lie in. 5 building meshes were affected.
+- Test: `node tests/flicker-test.mjs` (in `npm test`). Records 2,160 consecutive frames at retina resolution in six
+  scenes and checks (1) frames for a solid black block that is lit before and after, (2) the HDR buffer for NaN/Inf
+  texels, (3) all scene geometry for zero-length normals. A self-check injects a zero-normal quad for one frame and
+  requires 1 and 2 to catch it. Verified to FAIL on the pre-fix code (sweep scene, frame 437) and PASS after.
+  `--off=bloom,msaa,...` switches features off for bisecting; `--save` keeps every frame.
+- A dark pillar sliding past the third-person camera in one frame makes a ~40 px black strip; that is real geometry
+  and the test's minimum block size (80 px of 960) is set above it on purpose.
