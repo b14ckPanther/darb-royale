@@ -217,3 +217,27 @@ One commit per problem. Verification by frame sequences, not stills; `/lab` page
   pitch, Toyota patterns. Scriptable for tests through `window.__DARB__.lab` (`setState`, `setWeapon`, `setView`, ...).
   `tests/filmstrip.mjs` records consecutive frames of any scripted scene into one contact sheet (`artifacts/strips/`).
 - Seen while verifying, for problem 3: first-person + crouch-walk shows the inside of the collar (hand-made crouch pose).
+
+### 3. Character animation — REPLACED with a CC0 shooter set
+- Set: Mesh2Motion human animations (CC0; many originate from Quaternius' Universal Animation Library). Details and
+  licence quote in CREDITS.md. Source GLBs in `tools/anim-src/mesh2motion/`; `scripts/bake-anims.mjs` retargets them
+  (world-space delta retarget onto a T-pose-aligned reference of our skeleton) into `public/models/shooter-anims.bin`
+  (`src/entities/danm.ts` loads it; every clip is split into a legs half and a torso half).
+- `visitor-anims.bin`, `src/entities/vanm.ts` and the procedural `applyCrouch` are gone.
+- `CharacterRig.update` now: (1) hips heading (legs follow travel; armed + moving more than ~100° off the aim = face the
+  other way and step backwards, with hysteresis); (2) legs = stride-matched blend idle/walk/run/sprint or
+  crouchIdle/crouchWalk, cycle time = stride of the clips on screen / ground speed; torso = same clips unarmed, rifle
+  set armed; shouldered pose and reload laid over by aim amount / reload progress; weights follow a critically damped
+  spring; (3) spine turns + pitches to the aim, head looks along it, barrel lined up exactly by chest + right shoulder;
+  (4) left hand IK on the weapon (fore-end, or the magazine during reload).
+- three.js gotcha: `PropertyMixer.apply` skips bones whose blended value did not change, so anything done to bones
+  after the mixer ACCUMULATES on a static pose. `saveClean`/`restoreClean` put the clip pose back before each mixer run.
+- First person: the body is slid so its head is at the camera (crouch clip leans the head 30 cm forward).
+- Strides: authored root-motion distances × a per-clip correction measured with `node tests/animation-test.mjs
+  --calibrate` (walk ×0.946, jog ×0.976, sprint ×0.92, crouch ×0.885). Each gait clip is used alone near its natural
+  speed (time-scaled); blends only bridge the gaps, because half-and-half blends of run+sprint slid 14%.
+- Decision: crouch speed lowered 2.3 → 1.5 m/s. The crouch-walk stride is 1.43 m; 2.3 m/s needed a 0.6 s cycle.
+- Not in any CC0 set found (see CREDITS.md): run-speed strafes / back-pedal, aim up/down poses, crouch with rifle.
+  The pack's walk-speed strafe/back clips (0.5–1 m/s) were dropped: the game's slowest armed speed is 2.6 m/s.
+- `tests/animation-test.mjs` (in `npm test`): planted-foot slide in 14 moving cases (median must be < 12% of body
+  speed; measured 3–5%), and pose pops across state changes (largest single-frame change of course < 9 cm).

@@ -317,6 +317,7 @@ export class Lab {
       `character  ${p.motor.horizontalSpeed().toFixed(2)} m/s  ${p.motor.grounded ? 'grounded' : 'airborne'}${p.motor.crouched ? '  crouched' : ''}`,
       p.weapon ? `weapon     ${p.weapon.def.name}  grip ${(p.rig.holdError.right * 1000).toFixed(1)} mm  fore-end ${(p.rig.holdError.left * 1000).toFixed(1)} mm` : 'weapon     none',
     ];
+    lines.push(p.rig.describe());
     if (this.extraReadout) lines.push(this.extraReadout());
     if (v) lines.push(`Toyota     ${(v.speed * 3.6).toFixed(0)} km/h  ${v.wheelReadout()}`);
     return lines.join('\n');
