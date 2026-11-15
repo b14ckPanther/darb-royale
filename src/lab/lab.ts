@@ -451,12 +451,23 @@ export class Lab {
     cam.quaternion.setFromAxisAngle(_up, Math.PI);
     // the photo's frame is fitted into the right half of the screen (or the whole of it), exactly as the photo is
     // fitted into the left half, so the two can be compared edge for edge
-    const boxW = this.carView === 'photo' ? W / 2 : W;
+    // (and both keep clear of the control panel on the left)
+    const rect = this.panel?.getBoundingClientRect(); // (a hidden panel has no width)
+    const left = rect && rect.width > 0 ? rect.right + 12 : 0;
+    const area = W - left;
+    const boxW = this.carView === 'photo' ? area / 2 : area;
     const shownH = Math.min(H, boxW / PHOTO.aspect);
     const fov = (2 * Math.atan(Math.tan((PHOTO.fovY * Math.PI) / 360) * (H / shownH)) * 180) / Math.PI;
     if (Math.abs(cam.fov - fov) > 1e-4) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (this.carView === 'photo') cam.setViewOffset(W, H, -W / 4, 0, W, H);
-    else if (cam.view) cam.clearViewOffset();
+    // move the middle of the picture to the middle of its box
+    const centre = this.carView === 'photo' ? left + area * 0.75 : left + area / 2;
+    cam.setViewOffset(W, H, W / 2 - centre, 0, W, H);
+    if (this.photoEl && this.carView === 'photo') {
+      this.photoEl.style.left = `${left}px`;
+      this.photoEl.style.width = `${area / 2}px`;
+      this.photoEl.style.setProperty('--lab-photo-left', `${left}px`);
+      this.photoEl.style.setProperty('--lab-photo-half', `${area / 2}px`);
+    }
   }
 
   private bindOrbit() {

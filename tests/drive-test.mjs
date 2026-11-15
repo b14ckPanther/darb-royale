@@ -14,6 +14,7 @@ if (r.colliders !== 2 || r.hullPts.some((n) => n < 20)) bad.push('collider is no
 if (!(r.accel.t50 > 1.5 && r.accel.t50 < 5)) bad.push(`0-50 km/h in ${r.accel.t50}s`);
 if (Math.abs(r.accel.drift) > 1.5) bad.push('does not track straight');
 if (!(r.brake.metres < 40)) bad.push(`braking distance ${r.brake.metres} m`);
+if (!r.brake.insideLane || r.brake.hitSomething) bad.push('the sprint and stop did not stay inside the clear lane (the braking figure is not a clean measurement)');
 if (!(Math.abs(r.turn.yawChangeDeg) > 40) || r.turn.up < 0.9) bad.push('does not turn / rolls over');
 if (!(r.reverseKmh < -8)) bad.push('does not reverse');
 if (r.exited.inCar || !r.exited.grounded) bad.push('exit failed');

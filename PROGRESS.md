@@ -444,7 +444,7 @@ Findings worth remembering:
 
 ### 4. In the game (`src/entities/vehicle.ts`, `carModel.ts`)
 - `CAR`: 1,390 kg, front-wheel drive, engine 7,400 N + 40% with boost (boost follows the throttle with lag), top
-  26 m/s, brake 100, suspension rest 0.22 / stiffness 62 / travel 0.13, centre of mass 0.16 m ahead of the middle.
+  26 m/s, brake 125, suspension rest 0.22 / stiffness 62 / travel 0.13, centre of mass 0.16 m ahead of the middle.
   Wheelbase 2.696 m, track 1.501 m, wheel radius 0.333 m come from the model.
 - The hard points are set so that the car STANDING STILL sits exactly as modelled: the controller's spring force is
   stiffness x compression x chassis mass, so a wheel with weight share s settles g*s/stiffness short of free length.
@@ -471,3 +471,27 @@ driver's seat). The photo camera was worked out from the photo: 0.73 m up, 4.3 m
 ### Tests added / changed
 `tests/car-model-test.mjs` (no browser), `tests/car-lights-test.mjs`, `tests/wheels-test.mjs` (rewritten for
 tyre / rim / brake and the spin holder), `tests/drive-test.mjs` (+ stands at the modelled ride height, two hulls).
+
+### Measured (2026-11-15, Apple M5 Pro, headless Chromium on the real GPU)
+- Triangles: source 1,017,801 -> 91,486 close-up / 20,860 middle / 3,708 far (+ 220 in the two collider hulls).
+  Files: 35.6 MB -> 1.34 MB / 382 KB / 128 KB.
+- Drive: 0-50 km/h 2.1 s (27 / 49 / 64 / 75 km/h after 1 / 2 / 3 / 4 s), top about 92; 79 -> 0 km/h in 22.4 m (the
+  real car needs about 36 m from 100, which is the same deceleration); reverse 22 km/h; stands 4 mm off its modelled
+  height. The drive test's sprint was cut from 7 s to 4.5 s: the faster car ran out of the 120 m clear lane and the old
+  "braking distance" was a crash.
+- Wall test: PASS; drive part 1,632 runs, 11.9 km flat out with the new hulls, car walked into and shot at.
+- Performance (`tests/perf-test.mjs high`): 60 fps in all five scenarios at 1440x900 and at MacBook retina
+  (2268x1473 canvas), driving included; with vsync off, driving runs at 169 fps on the retina canvas.
+- `npm test` = 20 tests.
+
+### Not done / not verified (pass 5)
+- License of the model: unknown. The 36 MB source is committed; do not publish the repository before it is confirmed.
+- Nobody has LISTENED to the engine (turbo whistle, valve, crackle): asserted by numbers only.
+- Photo match is by eye in `/lab`: paint is a little brighter and more saturated than the photo in daylight, the game has
+  no wet ground or surroundings to reflect, the headlight internals are simplified, the RS plaque and the emblem are
+  stand-ins drawn in code, the splitter is a plain lip (the real one has its own profile).
+- Doors, hood and boot are separate named parts but do not open; mirrors show the environment, not a reflection of the
+  scene; no indicators.
+- Driver: clip is the old "drive" sit with hands and feet placed by IK; passengers / bots do not use the car.
+- First person: the mouse looks round the cabin; there is no head bob or gauge cluster (the model has no instruments).
+- Paint has no flake texture (the paint meshes carry no UVs).

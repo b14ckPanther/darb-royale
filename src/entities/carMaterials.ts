@@ -63,11 +63,11 @@ export class CarLook {
     phys('carbon', { map: carbonColor, color: 0x9a9da3, normalMap: carbonNormal, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0.25, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.42, envMapIntensity: 0.9 });
     phys('gloss_black', { color: 0x040405, metalness: 0, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.85 });
     // the splitter is gloss black too, but it sits in the bumper's shadow: it must not mirror the sky
-    phys('splitter_black', { color: 0x040405, metalness: 0, roughness: 0.16, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.22 });
+    phys('splitter_black', { color: 0x040405, metalness: 0, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.12, envMapIntensity: 0.07 });
     // grille slats, frame and honeycomb: black plastic with a sheen, not a mirror
     phys('grille_black', { color: 0x040405, metalness: 0, roughness: 0.42, specularIntensity: 0.45, envMapIntensity: 0.45 });
     // inside the headlights: smoked chrome, as on the real car (the housings read dark, not silver)
-    std('smoked_chrome', { color: 0x24262a, metalness: 1, roughness: 0.32, envMapIntensity: 0.8 });
+    std('smoked_chrome', { color: 0x14161a, metalness: 1, roughness: 0.34, envMapIntensity: 0.5 });
     std('satin_black', { color: 0x0b0b0c, metalness: 0, roughness: 0.62, envMapIntensity: 0.5 });
     std('frit', { color: 0x020202, metalness: 0, roughness: 0.5, envMapIntensity: 0.4 });
     std('rubber', { color: 0x090909, metalness: 0, roughness: 0.93, envMapIntensity: 0.25 });
@@ -91,7 +91,7 @@ export class CarLook {
     glass('glass', 0x070b0d, 0.66, 0.2);
     glass('glass_windshield', 0x0a1114, 0.5, 0.1).envMapIntensity = 2.4;
     glass('sunroof_glass', 0x030405, 0.84, 0.3);
-    std('lens_clear', { color: 0xdfe6f0, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 1.1 });
+    std('lens_clear', { color: 0xdfe6f0, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.08, depthWrite: false, envMapIntensity: 0.6 });
     std('lens_red', { color: 0x7a0306, metalness: 0, roughness: 0.06, transparent: true, opacity: 0.62, depthWrite: false, emissive: 0x500000, emissiveIntensity: 0.25, envMapIntensity: 1.5 });
 
     // lamps: plain parts whose glow is driven by update()
@@ -100,7 +100,7 @@ export class CarLook {
       drl: lamp('lamp_drl', 0xc9ced6, 0xe6eeff),
       head: Object.assign(lamp('lamp_head', 0x1b1f24, 0xfff0d2), { metalness: 0.9, roughness: 0.08 }), // a dark glass lens until it is lit
       amber: lamp('lamp_amber', 0xb8691a, 0xff8a00),
-      fog: lamp('lamp_fog', 0xc4c8cc, 0xf4f6ff),
+      fog: Object.assign(lamp('lamp_fog', 0x2a2d32, 0xf4f6ff), { metalness: 0.9, roughness: 0.25 }), // dark reflector blocks until lit
       tail: lamp('lamp_tail', 0x6a0a0a, 0xff1408),
       brake: lamp('lamp_brake', 0x5a0808, 0xff1206),
       reverse: lamp('lamp_reverse', 0xc9cdd2, 0xf6f8ff),
@@ -139,7 +139,7 @@ export class CarLook {
       drl: on || day ? 1 : parked ? 0.3 : 0,
       head: on ? 1 : 0,
       amber: on ? 1 : day ? 0.8 : parked ? 0.35 : 0,
-      fog: on ? 1 : day ? 0.18 : 0,
+      fog: on ? 1 : 0,
       tail: on ? 1 : day ? 0.4 : parked ? 0.3 : 0,
       brake: s.brake && s.mode !== 'off' ? 1 : 0,
       reverse: s.reverse && s.mode === 'on' ? 1 : 0,

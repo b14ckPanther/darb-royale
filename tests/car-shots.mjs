@@ -30,6 +30,7 @@ const { browser, page, errors } = await launch({ width: 1600, height: 900 });
 await page.goto(`${URL}/lab?test=1`, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__DARB__ && window.__DARB__.ready === true, null, { timeout: 90000 });
 if (!args.includes('--panel')) await page.addStyleTag({ content: 'aside.lab { display: none !important; }' });
+await page.waitForTimeout(1500); // let the loading screen finish fading out
 fs.mkdirSync('artifacts/shots/car', { recursive: true });
 for (const name of want) {
   if (!SHOTS[name]) { console.log(`unknown shot ${name}`); continue; }

@@ -27,7 +27,7 @@ const CAR = {
   boostDown: 7,
   maxSpeed: 26, // m/s forward (94 km/h): the island is 250 m across
   maxReverse: 8,
-  brake: 100,
+  brake: 125,
   handbrake: 75,
   steerMax: 0.6,
   steerMin: 0.14,
@@ -242,6 +242,7 @@ export class Vehicle {
   private lampMat: THREE.SpriteMaterial;
   private spawn = { x: 0, y: 0.6, z: 0, yaw: 0 };
   private lookIdle = 0;
+  private camYawRef = 0;
   private crashCd = 0;
   /** Level of detail on screen: 0 close-up, 1 middle, 2 far. */
   lod = 0;
@@ -348,7 +349,7 @@ export class Vehicle {
     _m.compose(this.pos, this.quat, _v.set(1, 1, 1));
     _p.copy(c.pos).applyMatrix4(_inv.copy(_m).invert());
     const dx = Math.max(0, Math.abs(_p.x) - this.car.half.x), dz = Math.max(0, Math.abs(_p.z) - this.car.half.z);
-    return Math.hypot(dx, dz) < 1.6 && Math.abs(c.pos.y - this.pos.y) < 2.2;
+    return Math.hypot(dx, dz) < 2.0 && Math.abs(c.pos.y - this.pos.y) < 2.2;
   }
 
   tryEnter(c: Combatant): boolean {
@@ -365,6 +366,7 @@ export class Vehicle {
       this.g.cam.distScale = 1.95;
       this.g.cam.excludeBody = this.body;
       this.g.cam.yaw = this.yaw;
+      this.camYawRef = this.yaw;
       this.g.cam.pitch = -0.16;
     }
     return true;
@@ -480,6 +482,11 @@ export class Vehicle {
     if (i.hornPressed) g.events.emit('vehicle', { type: 'horn' });
     if (i.viewPressed) g.cam.toggleView();
     // free look, drifting back behind the car when the mouse is left alone
+    // In the driver's seat the view turns with the car (the mouse looks round the cabin from there); it used to stay
+    // fixed in the world, so in a corner the car turned away under the camera.
+    const turned = angleDelta(this.camYawRef, this.yaw);
+    this.camYawRef = this.yaw;
+    if (g.cam.firstPerson) g.cam.yaw += turned;
     if (Math.abs(i.lookX) + Math.abs(i.lookY) > 0.0005) this.lookIdle = 0;
     else this.lookIdle += dt;
     g.cam.look(i.lookX, i.lookY);
@@ -801,7 +808,7 @@ export class Vehicle {
     sw.updateWorldMatrix(true, false);
     const rim = this.assets.points.wheelRim;
     _f.setFromMatrixPosition(sw.matrixWorld); // hub of the wheel
-    const hold = clamp(this.steerWheelAngle, -0.75, 0.75);
+    const hold = clamp(this.steerWheelAngle, -0.55, 0.55);
     _q2.setFromRotationMatrix(sw.matrixWorld);
     // the pivot's local X/Z lie in the plane of the rim; undo the part of the turn the hands do not follow
     const follow = hold - this.steerWheelAngle;
