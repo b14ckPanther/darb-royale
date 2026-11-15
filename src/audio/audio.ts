@@ -46,7 +46,7 @@ export class AudioEngine {
   private heartbeat = 0;
   private engineOn = false;
   private readonly engine: EngineState & { position: Vec3Like } = {
-    on: false, rpm: 0, throttle: 0, speed: 0, position: { x: 0, y: 0, z: 0 },
+    on: false, rpm: 0, throttle: 0, speed: 0, boost: 0, gear: 1, position: { x: 0, y: 0, z: 0 },
   };
   private engineSpatial = false;
   private musicState: MusicState = 'off';
@@ -177,7 +177,7 @@ export class AudioEngine {
     try {
       if (this.engineOn) {
         const e = this.engine;
-        rt.engine.set({ on: true, rpm: e.rpm, throttle: e.throttle, speed: e.speed, position: this.engineSpatial ? e.position : undefined });
+        rt.engine.set({ on: true, rpm: e.rpm, throttle: e.throttle, speed: e.speed, boost: e.boost, gear: e.gear, position: this.engineSpatial ? e.position : undefined });
       } else {
         rt.engine.set(null);
       }
@@ -214,8 +214,8 @@ export class AudioEngine {
     this.dropWind = clamp01(num(amount, 0));
   }
 
-  /** rpm 0..1 normalized, throttle 0..1, speed m/s; null/off fades out. Omit position for the player's own car. */
-  setEngine(state: { on: boolean; rpm: number; throttle: number; speed: number; position?: Vec3Like } | null): void {
+  /** rpm 0..1 normalized, throttle 0..1, speed m/s, boost 0..1, gear 1..6; null/off fades out. Omit position for the player's own car. */
+  setEngine(state: { on: boolean; rpm: number; throttle: number; speed: number; boost?: number; gear?: number; position?: Vec3Like } | null): void {
     if (!state || !state.on) {
       this.engineOn = false;
       return;
@@ -225,6 +225,8 @@ export class AudioEngine {
     e.rpm = clamp01(num(state.rpm, e.rpm));
     e.throttle = clamp01(num(state.throttle, e.throttle));
     e.speed = Math.abs(num(state.speed, e.speed));
+    e.boost = clamp01(num(state.boost ?? 0, 0));
+    e.gear = Math.max(1, Math.round(num(state.gear ?? 1, 1)));
     const p = state.position;
     if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) {
       this.engineSpatial = true;

@@ -351,9 +351,21 @@ interface EngineNodes {
   tyre: GainNode;
   tyreBP: BiquadFilterNode;
   wind: GainNode;
+  turbo: GainNode;
+  whistleA: OscillatorNode;
+  whistleB: OscillatorNode;
+  rushBP: BiquadFilterNode;
+  valve: GainNode;
+  valveBP: BiquadFilterNode;
+  pop: GainNode;
 }
 
-/** Petrol 4-cylinder synth: firing-frequency harmonics, fixed exhaust formants, intake and road noise. */
+/**
+ * Turbocharged petrol four (a 2.0 TSI hatchback): firing-frequency harmonics through fixed exhaust formants with a
+ * rasp that comes in with the throttle, intake and road noise, and the turbo on top - a whistle and rush of air
+ * that climb as boost builds, a burst from the diverter valve when the throttle shuts on boost, and a crackle
+ * from the exhaust on a change up.
+ */
 export class CarEngine {
   private readonly core: Core;
   private readonly on = new Smooth();
@@ -368,6 +380,13 @@ export class CarEngine {
   private jitter = 0;
   private n: EngineNodes | null = null;
   private idle = 0;
+  private readonly boost = new Smooth();
+  private gear = 1;
+  private wasOnThrottle = false;
+  private ventAt = -1;
+  private popAt = -1;
+  /** Counters for tests: how many times the diverter valve and the exhaust crackle have sounded. */
+  readonly events = { vents: 0, pops: 0 };
 
   constructor(core: Core) {
     this.core = core;
@@ -377,11 +396,22 @@ export class CarEngine {
     if (!state || !state.on) {
       this.on.target = 0;
       this.throttle.target = 0;
+      this.boost.target = 0;
+      this.wasOnThrottle = false;
       return;
     }
     this.on.target = 1;
     this.rpm.target = clamp01(num(state.rpm, 0));
-    this.throttle.target = clamp01(num(state.throttle, 0));
+    const thr = clamp01(num(state.throttle, 0));
+    const boost = clamp01(num(state.boost ?? 0, 0));
+    // throttle shut with boost in the pipes: the diverter valve dumps it
+    if (this.wasOnThrottle && thr < 0.12 && boost > 0.4) this.ventAt = boost;
+    this.wasOnThrottle = thr > 0.45;
+    const gear = Math.max(1, Math.round(num(state.gear ?? 1, 1)));
+    if (gear > this.gear && this.rpm.target > 0.45) this.popAt = 1;
+    this.gear = gear;
+    this.boost.target = boost;
+    this.throttle.target = thr;
     this.speed.target = Math.abs(num(state.speed, 0));
     const p = state.position;
     if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) {
@@ -423,7 +453,9 @@ export class CarEngine {
     // when switched off the revs sag as the engine dies
     const rpm = clamp(this.rpm.step(dt, 0.06) - (1 - on) * 0.12, 0, 1);
     this.jitter += (rnd(-1, 1) - this.jitter) * Math.min(1, dt * 9);
-    const f = Math.max(18, (28 + 162 * rpm) * (1 + this.jitter * 0.018 * (1 - rpm)) * (0.75 + 0.25 * on));
+    // four cylinders fire twice per turn of the crank: 28 Hz at an 850 rpm idle, 210 Hz at 6,300 rpm
+    const f = Math.max(18, (28 + 182 * rpm) * (1 + this.jitter * 0.018 * (1 - rpm)) * (0.75 + 0.25 * on));
+    const boost = this.boost.step(dt, 0.09);
 
     drive(n.oA.frequency, f, now, 0.03);
     drive(n.oB.frequency, f * 0.5, now, 0.03);
@@ -431,7 +463,7 @@ export class CarEngine {
     drive(n.oD.frequency, f, now, 0.03);
     drive(n.am.frequency, f * 0.5, now, 0.03);
     drive(n.amDepth.gain, 0.32 - 0.22 * rpm, now, 0.05);
-    drive(n.bite.gain, 0.06 + 0.3 * thr + 0.1 * rpm, now, 0.05);
+    drive(n.bite.gain, 0.08 + 0.38 * thr + 0.12 * rpm + 0.1 * boost, now, 0.05);
     drive(n.lp.frequency, 160 + 700 * rpm + thr * (900 + 2200 * rpm), now, 0.05);
     drive(n.eng.gain, 0.2 + 0.2 * thr + 0.12 * rpm, now, 0.05);
     drive(n.intakeBP.frequency, 350 + 1100 * rpm, now, 0.05);
@@ -440,6 +472,34 @@ export class CarEngine {
     drive(n.tyre.gain, Math.pow(spd, 1.3) * 0.3, now, 0.08);
     drive(n.wind.gain, spd * spd * 0.2, now, 0.08);
     drive(n.out.gain, on * 0.36, now, 0.05);
+    // turbo: the shaft spins up with boost (and a little with revs); whistle and air rush follow it
+    const shaft = clamp01(0.82 * boost + 0.18 * rpm * boost);
+    drive(n.whistleA.frequency, 2300 + 5200 * shaft, now, 0.06);
+    drive(n.whistleB.frequency, (2300 + 5200 * shaft) * 1.498, now, 0.06);
+    drive(n.rushBP.frequency, 2600 + 3800 * shaft, now, 0.06);
+    drive(n.turbo.gain, Math.pow(boost, 1.5) * (0.07 + 0.09 * rpm), now, 0.05);
+    if (this.ventAt >= 0) {
+      const peak = 0.16 + 0.3 * this.ventAt;
+      this.ventAt = -1;
+      this.events.vents++;
+      const g = n.valve.gain, fq = n.valveBP.frequency;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(0.0001, now);
+      g.linearRampToValueAtTime(peak, now + 0.018);
+      g.setTargetAtTime(0, now + 0.05, 0.085);
+      fq.cancelScheduledValues(now);
+      fq.setValueAtTime(3400, now);
+      fq.exponentialRampToValueAtTime(1300, now + 0.34);
+    }
+    if (this.popAt >= 0) {
+      this.popAt = -1;
+      this.events.pops++;
+      const g = n.pop.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(0.0001, now);
+      g.linearRampToValueAtTime(0.5, now + 0.006);
+      g.setTargetAtTime(0, now + 0.02, 0.028);
+    }
 
     this.spatial.target = this.hasPos ? 1 : 0;
     const sp = this.spatial.step(dt, 0.08);
@@ -470,7 +530,9 @@ export class CarEngine {
     const amGain = r.gain(1, eng);
     const am = r.osc('sine', 14);
     const amDepth = r.mod(am, 0.3, amGain.gain);
-    const pk2 = r.filter('peaking', 520, 1.6, amGain);
+    const pk3 = r.filter('peaking', 980, 2.2, amGain);
+    pk3.gain.value = 4; // the rasp of a sports exhaust
+    const pk2 = r.filter('peaking', 520, 1.6, pk3);
     pk2.gain.value = 5;
     const pk1 = r.filter('peaking', 175, 1.4, pk2);
     pk1.gain.value = 7;
@@ -496,7 +558,21 @@ export class CarEngine {
     const wind = r.gain(0, out);
     r.loop(core.noise.pink, r.filter('highpass', 1600, 0, wind), 1.3);
 
-    return { rig: r, out, g2d, g3d, panner, distLP, eng, lp, oA, oB, oC, oD, am, amDepth, bite, intake, intakeBP, tyre, tyreBP, wind };
+    // turbo whistle (two partials a fifth apart) and the rush of charge air
+    const turbo = r.gain(0, out);
+    const whistleA = r.osc('sine', 2300, r.gain(0.5, turbo));
+    const whistleB = r.osc('sine', 3450, r.gain(0.16, turbo));
+    const rushBP = r.filter('bandpass', 2600, 1.8, r.gain(0.9, turbo));
+    r.loop(core.noise.pink, rushBP, 1.0);
+    // diverter valve: a falling burst of air
+    const valve = r.gain(0, out);
+    const valveBP = r.filter('bandpass', 2400, 0.8, valve);
+    r.loop(core.noise.pink, valveBP, 1.7);
+    // exhaust crackle on a change up
+    const pop = r.gain(0, out);
+    r.loop(core.noise.brown, r.filter('lowpass', 300, 1.2, pop), 2.4);
+
+    return { rig: r, out, g2d, g3d, panner, distLP, eng, lp, oA, oB, oC, oD, am, amDepth, bite, intake, intakeBP, tyre, tyreBP, wind, turbo, whistleA, whistleB, rushBP, valve, valveBP, pop };
   }
 }
 

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RAPIER, Physics, FILTER, GROUP, groups } from '../physics/physics';
 import type { Game } from '../game/game';
 import type { Combatant } from './combatant';
@@ -8,245 +6,81 @@ import type { Intents } from '../core/input';
 import { clamp, damp, lerp, dirToYaw, angleDelta } from '../core/math';
 import { audio } from '../audio/audio';
 import { WORLD } from '../config/tuning';
+import { loadCarAssets, SEAT_RECLINE, type CarAssets } from './carModel';
+import type { CarLightState } from './carMaterials';
+import { solveTwoBone } from './ik';
 
-export interface CarAssets {
-  /** Body (everything except the wheels), in car space: -Z forward, +Y up, origin on the ground under the centre. */
-  body: THREE.Group;
-  /** One wheel assembly, centred on its hub, as extracted from the model (the front-left one). */
-  wheels: THREE.Group[];
-  wheelCenters: THREE.Vector3[];
-  wheelRadius: number;
-  /** Convex hull points for the chassis collider, taken from the model's vertices. */
-  hullPoints: Float32Array;
-  size: THREE.Vector3;
-  /** Lower-detail copy of the same car, shown when it is far from the camera. */
-  lod?: { body: THREE.Group; wheels: THREE.Group[] };
-}
+export { loadCarAssets, type CarAssets };
 
+/** What the car is called in prompts, the kill feed and the lab. */
+export const CAR_NAME = 'Octavia RS';
+
+/**
+ * 2014 Skoda Octavia RS (2.0 turbo, front-wheel drive, about 1.4 t, lowered). Wheelbase, track and wheel radius
+ * come from the model; these are the numbers the model cannot give.
+ */
 const CAR = {
-  mass: 1250,
-  engine: 7200, // N at the wheels, low speed
-  maxSpeed: 25, // m/s forward (90 km/h)
+  mass: 1390,
+  engine: 7400, // N at the front wheels off boost, low speed
+  boostGain: 0.4, // extra share of that once the turbo has spooled
+  boostUp: 2.4, // 1/s: how fast boost builds with the throttle down (the lag)
+  boostDown: 7,
+  maxSpeed: 26, // m/s forward (94 km/h): the island is 250 m across
   maxReverse: 8,
-  brake: 125,
-  handbrake: 70,
+  brake: 140,
+  handbrake: 75,
   steerMax: 0.6,
   steerMin: 0.14,
-  suspRest: 0.3,
-  suspStiff: 44,
-  suspComp: 3.4,
-  suspRelax: 4.6,
-  suspTravel: 0.2,
-  grip: 2.3,
-  gripRear: 2.05,
+  // lowered and firm: short springs, little travel
+  suspRest: 0.22,
+  suspStiff: 62,
+  suspComp: 4.4,
+  suspRelax: 5.8,
+  suspTravel: 0.13,
+  grip: 2.35,
+  gripRear: 2.1,
+  // The collider's floor. The model sits lower than this (splitter 13 cm off the road); the hull is kept this high so
+  // kerbs and plinths do not catch it, exactly as the wheels of a real lowered car would lift it over them.
   clearance: 0.19,
-  hp: 420,
+  /** Centre of mass: low, and ahead of the middle (engine and gearbox over the front axle). */
+  com: { x: 0, y: 0.36, z: -0.16 },
+  camberFront: 0.04, // rad, tops of the wheels leaning in, as on the photo
+  camberRear: 0.03,
+  steeringRatio: 8.5, // steering wheel turns per road wheel turn
+  hp: 440,
 } as const;
 
-/** Load the user's Toyota and turn it into game-ready parts (re-oriented, wheels split off, hull points). */
-export async function loadCarAssets(): Promise<CarAssets> {
-  const [high, low] = await Promise.all([loadCarModel('./models/toyota-high.glb'), loadCarModel('./models/toyota-low.glb').catch(() => null)]);
-  if (low && low.wheels.length === 4) high.lod = { body: low.body, wheels: low.wheels };
-  return high;
-}
-
-async function loadCarModel(url: string): Promise<CarAssets> {
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(url);
-  const src = gltf.scene;
-  src.updateMatrixWorld(true);
-  // The model is authored Z-up in centimetres with its nose towards -Y. Convert to metres, Y-up, nose to -Z.
-  const fix = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)).scale(new THREE.Vector3(0.01, 0.01, 0.01));
-  const meshes: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }[] = [];
-  const bounds = new THREE.Box3();
-  src.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const g = m.geometry.clone();
-    // de-quantise into plain float attributes in car space
-    const pos = g.getAttribute('position');
-    const arr = new Float32Array(pos.count * 3);
-    const v = new THREE.Vector3();
-    const mat4 = new THREE.Matrix4().multiplyMatrices(fix, m.matrixWorld);
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mat4);
-      arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z;
-    }
-    const ng = new THREE.BufferGeometry();
-    ng.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    if (g.index) ng.setIndex(g.index.clone());
-    const nrm = g.getAttribute('normal');
-    if (nrm) {
-      const n3 = new THREE.Matrix3().getNormalMatrix(mat4);
-      const na = new Float32Array(nrm.count * 3);
-      for (let i = 0; i < nrm.count; i++) {
-        v.fromBufferAttribute(nrm as THREE.BufferAttribute, i).applyMatrix3(n3).normalize();
-        na[i * 3] = v.x; na[i * 3 + 1] = v.y; na[i * 3 + 2] = v.z;
-      }
-      ng.setAttribute('normal', new THREE.BufferAttribute(na, 3));
-    } else ng.computeVertexNormals();
-    ng.computeBoundingBox();
-    bounds.union(ng.boundingBox!);
-    meshes.push({ geo: ng, mat: (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial });
-  });
-  // sit the car on y = 0 and centre it
-  const off = new THREE.Vector3(-(bounds.min.x + bounds.max.x) / 2, -bounds.min.y, -(bounds.min.z + bounds.max.z) / 2);
-  for (const m of meshes) { m.geo.translate(off.x, off.y, off.z); m.geo.computeBoundingBox(); }
-  bounds.translate(off);
-  const size = bounds.getSize(new THREE.Vector3());
-
-  // tyres: the mesh that touches the ground and is no taller than a wheel
-  const tyre = meshes.filter((m) => m.geo.boundingBox!.min.y < 0.02 && m.geo.boundingBox!.max.y < 0.75).sort((a, b) => a.geo.boundingBox!.max.y - b.geo.boundingBox!.max.y)[0];
-  const tb = tyre.geo.boundingBox!;
-  const radius = (tb.max.y - tb.min.y) / 2;
-  // wheel hubs from the tyre mesh, per quadrant
-  const centers: THREE.Vector3[] = [];
-  const tp = tyre.geo.getAttribute('position');
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const bb = new THREE.Box3();
-    const v = new THREE.Vector3();
-    for (let i = 0; i < tp.count; i++) { v.fromBufferAttribute(tp as THREE.BufferAttribute, i); if (Math.sign(v.x) === sx && Math.sign(v.z) === sz) bb.expandByPoint(v); }
-    centers.push(bb.getCenter(new THREE.Vector3()));
-  }
-  // order: front-left, front-right, rear-left, rear-right (front = -Z, left = -X)
-  centers.sort((a, b) => (a.z !== b.z && Math.sign(a.z) !== Math.sign(b.z) ? a.z - b.z : a.x - b.x));
-
-  // Split every triangle that belongs to a wheel (inside the wheel's cylinder) away from the body.
-  const body = new THREE.Group();
-  const wheelParts: Map<THREE.Material, number[]>[] = centers.map(() => new Map());
-  const hull: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const wheelOf = (p: THREE.Vector3) => {
-    for (let k = 0; k < centers.length; k++) {
-      const w = centers[k];
-      if (Math.abs(p.x - w.x) < 0.2 && Math.hypot(p.y - w.y, p.z - w.z) < radius + 0.015) return k;
-    }
-    return -1;
-  };
-  for (const m of meshes) {
-    const pos = m.geo.getAttribute('position') as THREE.BufferAttribute;
-    const nor = m.geo.getAttribute('normal') as THREE.BufferAttribute;
-    const idx = m.geo.index!;
-    const keep: number[] = [];
-    for (let i = 0; i < idx.count; i += 3) {
-      const i0 = idx.getX(i), i1 = idx.getX(i + 1), i2 = idx.getX(i + 2);
-      a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
-      const k = wheelOf(a);
-      if (k >= 0 && wheelOf(b) === k && wheelOf(c) === k) {
-        let list = wheelParts[k].get(m.mat);
-        if (!list) wheelParts[k].set(m.mat, (list = []));
-        for (const j of [i0, i1, i2]) {
-          a.fromBufferAttribute(pos, j);
-          list.push(a.x - centers[k].x, a.y - centers[k].y, a.z - centers[k].z, nor.getX(j), nor.getY(j), nor.getZ(j));
-        }
-      } else keep.push(i0, i1, i2);
-    }
-    m.geo.setIndex(keep);
-    if (keep.length) {
-      const mesh = new THREE.Mesh(m.geo, m.mat);
-      mesh.castShadow = !m.mat.transparent;
-      mesh.receiveShadow = true;
-      mesh.name = `fx:car-${m.mat.name}`;
-      body.add(mesh);
-      // hull from body vertices above the ground clearance (keeps kerbs from snagging the floor pan)
-      const step = Math.max(1, Math.floor(pos.count / 500));
-      for (let i = 0; i < pos.count; i += step) {
-        a.fromBufferAttribute(pos, i);
-        if (m.mat.name === 'mirror') continue;
-        hull.push(a.x, Math.max(a.y, CAR.clearance), a.z);
-      }
-    }
-  }
-  // The model's wheel is ONE mesh with one material: tyre and alloy face together (their difference lived in a
-  // texture the files no longer carry). Split it by radius: the alloy face is a thin disc on the outside, the tyre is
-  // the part that spans the wheel's full width, so the tyre starts at the smallest radius from which the mesh is
-  // full-width all the way out. Rubber and alloy then get their own materials.
-  const rubber = tyre.mat.clone();
-  rubber.name = 'tyre';
-  rubber.color.set(0x0b0c0c); rubber.roughness = 0.94; rubber.metalness = 0;
-  const alloy = tyre.mat.clone();
-  alloy.name = 'alloy';
-  alloy.color.set(0xc9d0cd); alloy.roughness = 0.36; alloy.metalness = 0.6; // part diffuse, so the rim still reads on the car's shadow side at night
-  const BINS = 20;
-  const tyreInner = (data: number[]) => {
-    const lo = new Array(BINS).fill(Infinity), hi = new Array(BINS).fill(-Infinity);
-    let x0 = Infinity, x1 = -Infinity;
-    for (let i = 0; i < data.length; i += 6) {
-      const bin = Math.min(BINS - 1, Math.floor((Math.hypot(data[i + 1], data[i + 2]) / radius) * BINS));
-      lo[bin] = Math.min(lo[bin], data[i]); hi[bin] = Math.max(hi[bin], data[i]);
-      x0 = Math.min(x0, data[i]); x1 = Math.max(x1, data[i]);
-    }
-    let bin = BINS;
-    while (bin > BINS / 2 && (lo[bin - 1] === Infinity || hi[bin - 1] - lo[bin - 1] > 0.6 * (x1 - x0))) bin--;
-    return (bin / BINS) * radius;
-  };
-  const makeMesh = (data: number[], mat: THREE.Material, k: number) => {
-    const g = new THREE.BufferGeometry();
-    const n = data.length / 6;
-    const p = new Float32Array(n * 3), nn = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { p.set(data.slice(i * 6, i * 6 + 3), i * 3); nn.set(data.slice(i * 6 + 3, i * 6 + 6), i * 3); }
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.castShadow = true;
-    mesh.name = `fx:car-wheel${k}`;
-    return mesh;
-  };
-  const wheels = wheelParts.map((parts, k) => {
-    const grp = new THREE.Group();
-    for (const [mat, data] of parts) {
-      if (mat !== tyre.mat) { grp.add(makeMesh(data, mat, k)); continue; }
-      const inner = tyreInner(data) - 0.002;
-      const tyreData: number[] = [], rimData: number[] = [];
-      for (let i = 0; i < data.length; i += 18) {
-        // one triangle = 3 vertices of 6 numbers; it is tyre when its centre lies outside the rim
-        const cy = (data[i + 1] + data[i + 7] + data[i + 13]) / 3, cz = (data[i + 2] + data[i + 8] + data[i + 14]) / 3;
-        const out = Math.hypot(cy, cz) >= inner ? tyreData : rimData;
-        for (let j = 0; j < 18; j++) out.push(data[i + j]);
-      }
-      if (tyreData.length) grp.add(makeMesh(tyreData, rubber, k));
-      if (rimData.length) grp.add(makeMesh(rimData, alloy, k));
-      grp.userData.tyreInner = inner;
-    }
-    return grp;
-  });
-
-  // materials: make the paint and glass sit in the night palette
-  for (const m of meshes) {
-    const mt = m.mat;
-    mt.envMapIntensity = 1.25;
-    if (mt.name === 'carpaint') { mt.color.set(0x0f3a2c); mt.metalness = 0.75; mt.roughness = 0.28; }
-    if (mt.name === 'chrome' || mt.name === 'glossymetal') { mt.metalness = 1; mt.roughness = 0.16; }
-    if (mt.name.includes('glass')) { mt.transparent = true; mt.depthWrite = false; mt.roughness = 0.05; if (mt.name === 'clearglass' || mt.name === 'greenglass') mt.opacity = Math.min(mt.opacity, 0.32); }
-    if (mt.name === 'interior' || mt.name === 'lambert1') { mt.color.set(mt.name === 'interior' ? 0x23302a : 0x1a211e); mt.roughness = 0.85; mt.metalness = 0; mt.envMapIntensity = 0.4; }
-    if (/^Material__/.test(mt.name)) { mt.color.multiplyScalar(0.55); mt.envMapIntensity = 0.5; }
-    // The model files carry no colours or textures at all (every material is plain white), so each one is given its
-    // look here (tyre rubber and wheel alloy are set where the wheel mesh is split, above).
-    if (mt.name === 'black') { mt.color.set(0x0a0d0c); mt.roughness = 0.62; mt.metalness = 0.1; mt.envMapIntensity = 0.5; }
-    if (mt.name === 'brakedisk') { mt.color.set(0x6a706e); mt.roughness = 0.42; mt.metalness = 0.9; }
-    if (mt.name === 'mirror') { mt.color.set(0xdfe6e3); mt.roughness = 0.04; mt.metalness = 1; mt.envMapIntensity = 1.6; }
-    if (mt.name === 'redglass') { mt.emissive.set(0xff2a1a); mt.emissiveIntensity = 0.6; }
-    if (mt.name === 'orangeglass') { mt.emissive.set(0xff8a2a); mt.emissiveIntensity = 0.3; }
-  }
-  rubber.envMapIntensity = 0.22;
-  alloy.envMapIntensity = 1.3;
-  return { body, wheels, wheelCenters: centers, wheelRadius: radius, hullPoints: new Float32Array(hull), size };
-}
+/**
+ * The seated ("drive") clip puts the hip joints 0.617 m above the character's root and 0.279 m behind it (measured
+ * on the rig in /lab). The root is placed so that the hips land on the model's seat.
+ */
+const DRIVE_CLIP_HIP = { up: 0.617, back: 0.279 };
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4();
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
 
-/** Bare physics car: chassis body, hull collider from the model, Rapier ray-cast vehicle controller. */
+/**
+ * Bare physics car: chassis body, two convex hulls generated from the model (the body up to the window line and the
+ * cabin on top of it, so a shot over the hood passes in front of the windscreen instead of stopping on thin air),
+ * Rapier ray-cast vehicle controller.
+ */
 export class CarBody {
   body: RAPIER.RigidBody;
+  /** The lower hull (it carries the mass). */
   collider: RAPIER.Collider;
+  colliders: RAPIER.Collider[] = [];
   ctrl: RAPIER.DynamicRayCastVehicleController;
   steer = 0;
   /** Signed speed along the car's forward axis (m/s). */
   speed = 0;
+  /** Turbo boost, 0..1. Builds while the throttle is held, which is the lag you feel. */
+  boost = 0;
+  /** The driver is slowing the car (foot brake or handbrake), for the brake lamps. */
+  braking = false;
   half: THREE.Vector3;
+  /** Suspension length of each wheel with the car standing still: at this length the model sits as it was built. */
+  readonly restLength: number[] = [];
 
   constructor(private physics: Physics, assets: CarAssets, memberBit: number, filterMask: number, private wheelFilter: number, entity?: any) {
     const w = physics.world;
@@ -254,21 +88,39 @@ export class CarBody {
     this.body = w.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 40, 0).setLinearDamping(0.02).setAngularDamping(0.9).setCcdEnabled(true).setCanSleep(false),
     );
-    const desc = RAPIER.ColliderDesc.convexHull(assets.hullPoints)!;
-    // Low centre of mass keeps it planted in corners.
     const hx = this.half.x, hz = this.half.z, hy = this.half.y;
-    desc.setMassProperties(CAR.mass, { x: 0, y: 0.34, z: 0.05 }, {
-      x: (CAR.mass / 3) * (hy * hy + hz * hz) * 0.7, y: (CAR.mass / 3) * (hx * hx + hz * hz) * 0.7, z: (CAR.mass / 3) * (hx * hx + hy * hy),
-    }, { x: 0, y: 0, z: 0, w: 1 });
-    desc.setFriction(0.35).setRestitution(0.1).setCollisionGroups(groups(memberBit, filterMask)).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(CAR.mass * 22);
-    this.collider = w.createCollider(desc, this.body);
-    physics.info.set(this.collider.handle, { surface: 'metal', entity });
+    assets.hulls.forEach((pts, k) => {
+      const p = new Float32Array(pts);
+      // keep the floor of the hull clear of kerbs (the wheels carry the car over them)
+      for (let i = 1; i < p.length; i += 3) p[i] = Math.max(p[i], CAR.clearance);
+      const desc = RAPIER.ColliderDesc.convexHull(p)!;
+      if (k === 0) {
+        // Low centre of mass keeps it planted in corners.
+        desc.setMassProperties(CAR.mass, CAR.com, {
+          x: (CAR.mass / 3) * (hy * hy + hz * hz) * 0.7, y: (CAR.mass / 3) * (hx * hx + hz * hz) * 0.7, z: (CAR.mass / 3) * (hx * hx + hy * hy),
+        }, { x: 0, y: 0, z: 0, w: 1 });
+      } else desc.setMass(0);
+      desc.setFriction(0.35).setRestitution(0.1).setCollisionGroups(groups(memberBit, filterMask)).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(CAR.mass * 22);
+      const col = w.createCollider(desc, this.body);
+      physics.info.set(col.handle, { surface: 'metal', entity });
+      this.colliders.push(col);
+    });
+    this.collider = this.colliders[0];
     const c = (this.ctrl = w.createVehicleController(this.body));
     c.indexUpAxis = 1;
     c.setIndexForwardAxis = 2;
+    // Static load on each axle, from where the centre of mass sits between them. The controller's spring force is
+    // stiffness x compression x chassis mass, so a wheel carrying the share `s` of the weight settles g*s/stiffness
+    // short of its free length. The hard point is put that far up, so the car at rest stands exactly as modelled.
+    const g = Math.abs(w.gravity.y);
+    const zf = assets.wheelCenters[0].z, zr = assets.wheelCenters[2].z;
+    const frontShare = clamp((zr - CAR.com.z) / (zr - zf), 0.2, 0.8);
     assets.wheelCenters.forEach((wc, i) => {
-      // suspension hard point above the hub; the ray goes straight down in chassis space
-      c.addWheel({ x: wc.x, y: wc.y + CAR.suspRest, z: wc.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, CAR.suspRest, assets.wheelRadius);
+      const share = (i < 2 ? frontShare : 1 - frontShare) / 2;
+      const rest = CAR.suspRest - (g * share) / CAR.suspStiff;
+      this.restLength.push(rest);
+      // the ray goes straight down in chassis space from the hard point above the hub
+      c.addWheel({ x: wc.x, y: wc.y + rest, z: wc.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, CAR.suspRest, assets.wheelRadius);
       c.setWheelSuspensionStiffness(i, CAR.suspStiff);
       c.setWheelSuspensionCompression(i, CAR.suspComp);
       c.setWheelSuspensionRelaxation(i, CAR.suspRelax);
@@ -279,6 +131,14 @@ export class CarBody {
     });
   }
 
+  owns(handle: number): boolean {
+    return this.colliders.some((c) => c.handle === handle);
+  }
+
+  setEnabled(on: boolean) {
+    for (const c of this.colliders) c.setEnabled(on);
+  }
+
   place(x: number, y: number, z: number, yaw: number) {
     _q.setFromAxisAngle(Y_AXIS, yaw);
     this.body.setTranslation({ x, y, z }, true);
@@ -287,6 +147,7 @@ export class CarBody {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steer = 0;
     this.speed = 0;
+    this.boost = 0;
   }
 
   /** throttle -1..1 (negative = brake / reverse), steer -1..1 (right positive). Call before world.step(). */
@@ -303,19 +164,25 @@ export class CarBody {
     const maxSteer = lerp(CAR.steerMax, CAR.steerMin, clamp(abs / 22, 0, 1));
     this.steer = damp(this.steer, -steerIn * maxSteer, steerIn === 0 ? 9 : 6.5, dt);
     let force = 0, brake = 0;
+    const accelerating = (throttle > 0.02 && sp >= -1.2) || (throttle < -0.02 && sp <= 1.2);
+    // turbo: boost follows the throttle with a lag and drops as soon as it is lifted
+    this.boost = damp(this.boost, accelerating ? Math.abs(throttle) : 0, accelerating ? CAR.boostUp : CAR.boostDown, dt);
+    const push = CAR.engine * (1 + CAR.boostGain * this.boost);
     if (throttle > 0.02) {
       if (sp < -1.2) brake = CAR.brake * throttle;
-      else force = CAR.engine * throttle * clamp(1.15 - sp / CAR.maxSpeed, 0, 1);
+      else force = push * throttle * clamp(1.15 - sp / CAR.maxSpeed, 0, 1);
     } else if (throttle < -0.02) {
       if (sp > 1.2) brake = CAR.brake * -throttle;
       else force = CAR.engine * 0.62 * throttle * clamp(1.1 - -sp / CAR.maxReverse, 0, 1);
-    } else brake = 3.2; // engine braking
+    }
+    this.braking = brake > 0 || (handbrake && abs > 0.5);
+    if (brake === 0 && force === 0) brake = 3.2; // engine braking
     for (let i = 0; i < 4; i++) {
       const front = i < 2;
       c.setWheelSteering(i, front ? this.steer : 0);
-      // rear-biased all-wheel drive: lively but controllable. Forward is -Z, so forward thrust is a negative force.
-      c.setWheelEngineForce(i, -force * (front ? 0.2 : 0.3));
-      c.setWheelBrake(i, front ? brake * 0.6 : brake * 0.4 + (handbrake ? CAR.handbrake : 0));
+      // front-wheel drive. Forward is -Z, so forward thrust is a negative force.
+      c.setWheelEngineForce(i, front ? -force * 0.5 : 0);
+      c.setWheelBrake(i, front ? brake * 0.62 : brake * 0.38 + (handbrake ? CAR.handbrake : 0));
       c.setWheelFrictionSlip(i, front ? CAR.grip : handbrake ? CAR.gripRear * 0.42 : CAR.gripRear);
     }
     c.updateVehicle(dt, undefined, this.wheelFilter);
@@ -328,18 +195,23 @@ export class CarBody {
   }
 
   dispose() {
-    this.physics.info.delete(this.collider.handle);
+    for (const c of this.colliders) this.physics.info.delete(c.handle);
     this.physics.world.removeVehicleController(this.ctrl);
     this.physics.world.removeRigidBody(this.body);
   }
 }
 
-/** The drivable Toyota: physics car + visuals + enter/exit + damage + audio. */
+/** Camera distances at which the car changes level of detail (in, out: a little apart so it does not flicker). */
+const LOD_RANGE = [[20, 24], [58, 66]];
+
+/** The drivable Octavia: physics car + visuals + lights + enter/exit + damage + audio. */
 export class Vehicle {
   car: CarBody;
   root = new THREE.Group();
-  /** One holder per wheel (front-left, front-right, rear-left, rear-right), in the same order as the physics wheels. */
+  /** One holder per wheel (front-left, front-right, rear-left, rear-right), in the same order as the physics wheels: steers, cambers and rides the suspension. */
   readonly wheelMeshes: THREE.Group[] = [];
+  /** Inside each holder: the part that rolls (tyre, rim, disc). The brake caliper hangs on the holder and does not. */
+  readonly wheelSpin: THREE.Group[] = [];
   /**
    * What each PHYSICS wheel is doing, read from the vehicle controller after every physics step: rolling angle,
    * steering angle, suspension length. Kept for the last two steps so the visuals interpolate between them.
@@ -362,56 +234,79 @@ export class Vehicle {
   private flipT = 0;
   private gear = 1;
   private rpm = 0;
+  private shiftT = 0;
   private skidT = 0;
+  private smokeT = 0;
   private hitCd = new Map<number, number>();
   private headlights: THREE.SpotLight;
   private lampMat: THREE.SpriteMaterial;
-  private tailMat: THREE.MeshStandardMaterial | null = null;
   private spawn = { x: 0, y: 0.6, z: 0, yaw: 0 };
   private lookIdle = 0;
   private crashCd = 0;
-  private farLod = false;
+  /** Level of detail on screen: 0 close-up, 1 middle, 2 far. */
+  lod = 0;
+  /** Lab / tests: force the lamps into a state instead of following the car. */
+  lightOverride: Partial<CarLightState> | null = null;
+  /** Lab: the camera is at the driver's eyes although the player is not the driver. */
+  cabinView = false;
+  /** Lab / tests: hold this level of detail (null = by distance). */
+  lodOverride: number | null = null;
+  /** Lab: turn the wheel models at this rate (rad/s) on top of what the physics wheels do, to show them spinning with the car standing on the turntable. */
+  demoSpin = 0;
+  private demoRoll = 0;
+  private steerBase = new THREE.Quaternion();
+  private steerWheelAngle = 0;
   /**
    * A driver who was killed at the wheel. They are no longer the driver as far as the game is concerned, but the
    * body stays in the seat while it dissolves instead of being teleported out to stand beside the car.
    */
   private corpse: Combatant | null = null;
   private corpseT = 0;
-  /** The seat the driver's hips are placed on, in car space. */
-  static readonly SEAT = new THREE.Vector3(-0.39, -0.17, 0.22);
+  /** Where the seated character's root goes, in car space (so that the hips land on the driver's seat). */
+  readonly seat = new THREE.Vector3();
+  /** The driver's eyes in car space (first-person camera). */
+  readonly eye = new THREE.Vector3();
+  /** Height of the eyes above the seated character's root: what the first-person camera adds to that position. */
+  get eyeHeight() { return this.eye.y - this.seat.y; }
   body: RAPIER.RigidBody;
 
-  constructor(private g: Game, private assets: CarAssets) {
+  constructor(private g: Game, readonly assets: CarAssets) {
     this.car = new CarBody(g.physics, assets, GROUP.VEHICLE, 0xffff & ~(GROUP.PLAYER | GROUP.BOT | GROUP.TESTER), FILTER.vehicleWheels, this);
     this.body = this.car.body;
-    this.root.name = 'fx:toyota';
-    this.root.add(assets.body);
-    assets.wheels.forEach((w, i) => {
+    this.root.name = 'fx:car';
+    assets.levels.forEach((lv, k) => { lv.body.visible = k === 0; this.root.add(lv.body); });
+    assets.wheelCenters.forEach((centre, i) => {
       const holder = new THREE.Group();
-      holder.position.copy(assets.wheelCenters[i]);
-      holder.add(w);
-      if (assets.lod) { assets.lod.wheels[i].visible = false; holder.add(assets.lod.wheels[i]); }
+      holder.position.copy(centre);
+      const spin = new THREE.Group();
+      holder.add(spin);
+      assets.levels.forEach((lv, k) => {
+        const w = lv.wheels[i];
+        w.spin.visible = k === 0;
+        spin.add(w.spin);
+        if (w.brake) { w.brake.visible = k === 0; holder.add(w.brake); }
+      });
       this.root.add(holder);
       this.wheelMeshes.push(holder);
+      this.wheelSpin.push(spin);
     });
-    if (assets.lod) { assets.lod.body.visible = false; this.root.add(assets.lod.body); }
-    assets.body.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m && m.name === 'redglass') this.tailMat = m;
-    });
-    // headlamp glow (soft additive sprites over the model's own lamps) + one real spotlight, lit while driven
-    this.lampMat = new THREE.SpriteMaterial({ map: lampTexture(), color: 0xffe9bd, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    const hz = -assets.size.z / 2 + 0.16;
-    for (const sx of [-1, 1]) {
+    if (assets.steeringWheel) this.steerBase.copy(assets.steeringWheel.quaternion);
+    const P = assets.points;
+    this.seat.set(P.hip.x, P.hip.y - DRIVE_CLIP_HIP.up, P.hip.z - DRIVE_CLIP_HIP.back);
+    this.eye.copy(P.eye);
+    // headlamp glare (soft additive sprites over the projector lenses) + one real spotlight, lit with the lamps
+    this.lampMat = new THREE.SpriteMaterial({ map: lampTexture(), color: 0xfff1d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    for (const h of P.headlamps) {
       const lamp = new THREE.Sprite(this.lampMat);
-      lamp.position.set(sx * 0.7, 0.7, hz);
-      lamp.scale.setScalar(0.62);
+      lamp.position.copy(h).add(_v.set(0, 0, -0.14));
+      lamp.scale.setScalar(0.38);
       lamp.name = 'fx:car-headlamp';
       this.root.add(lamp);
     }
-    const sl = (this.headlights = new THREE.SpotLight(0xffe2a8, 0, 46, 0.52, 0.55, 1.3));
-    sl.position.set(0, 0.8, hz);
-    sl.target.position.set(0, -0.2, hz - 12);
+    const hz = P.headlamps[0].z - 0.1;
+    const sl = (this.headlights = new THREE.SpotLight(0xffeccc, 0, 48, 0.52, 0.55, 1.3));
+    sl.position.set(0, P.headlamps[0].y, hz);
+    sl.target.position.set(0, -0.25, hz - 12);
     this.root.add(sl, sl.target);
     g.engine.scene.add(this.root);
     g.onFixed.push((dt) => this.fixed(dt));
@@ -429,7 +324,7 @@ export class Vehicle {
     this.hp = this.maxHp;
     this.destroyed = false;
     this.root.visible = true;
-    this.car.collider.setEnabled(true);
+    this.car.setEnabled(true);
     this.pos.set(this.spawn.x, this.spawn.y, this.spawn.z);
     this.prevPos.copy(this.pos);
     this.quat.setFromAxisAngle(Y_AXIS, this.spawn.yaw);
@@ -445,7 +340,11 @@ export class Vehicle {
   canEnter(c: Combatant): boolean {
     if (this.destroyed || this.driver || !c.alive) return false;
     if (Math.abs(this.speed) > 4) return false;
-    return c.pos.distanceTo(this.pos) < 3.4 && Math.abs(c.pos.y - this.pos.y) < 2.2;
+    // within reach of a door handle: measured from the car's side, not from its middle
+    _m.compose(this.pos, this.quat, _v.set(1, 1, 1));
+    _p.copy(c.pos).applyMatrix4(_inv.copy(_m).invert());
+    const dx = Math.max(0, Math.abs(_p.x) - this.car.half.x), dz = Math.max(0, Math.abs(_p.z) - this.car.half.z);
+    return Math.hypot(dx, dz) < 1.6 && Math.abs(c.pos.y - this.pos.y) < 2.2;
   }
 
   tryEnter(c: Combatant): boolean {
@@ -459,7 +358,7 @@ export class Vehicle {
     c.rig.weaponMount.visible = false;
     this.g.events.emit('vehicle', { type: 'enter', pos: this.pos.clone() });
     if (c.isPlayer) {
-      this.g.cam.distScale = 1.85;
+      this.g.cam.distScale = 1.95;
       this.g.cam.excludeBody = this.body;
       this.g.cam.yaw = this.yaw;
       this.g.cam.pitch = -0.16;
@@ -474,7 +373,8 @@ export class Vehicle {
     const g = this.g;
     _f.set(0, 0, -1).applyQuaternion(this.quat).setY(0).normalize();
     _r.set(-_f.z, 0, _f.x); // right
-    const tries: [number, number][] = [[-1.75, 0.2], [1.75, 0.2], [-1.75, 1.6], [1.75, 1.6], [-1.75, -1.4], [1.75, -1.4], [0, 3.4], [0, -3.4]];
+    // beside the driver's door first, then the other side, further along either side, then the ends (the car is 1.77 m wide, 4.69 m long)
+    const tries: [number, number][] = [[-1.7, 0.35], [1.7, 0.35], [-1.7, -1.1], [1.7, -1.1], [-1.7, 1.8], [1.7, 1.8], [0, 3.35], [0, -3.3]];
     let placed = false;
     for (const [side, fwd] of tries) {
       const x = this.pos.x + _r.x * side - _f.x * fwd, z = this.pos.z + _r.z * side - _f.z * fwd;
@@ -532,7 +432,7 @@ export class Vehicle {
 
   /** World position of the driver's seat (tests, replay checks). */
   seatWorld(out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(Vehicle.SEAT).applyQuaternion(this.root.quaternion).add(this.root.position);
+    return out.copy(this.seat).applyQuaternion(this.root.quaternion).add(this.root.position);
   }
 
   private readWheels(snap = false) {
@@ -541,7 +441,7 @@ export class Vehicle {
     for (let i = 0; i < 4; i++) {
       this.wheelNow[i * 3] = c.wheelRotation(i) ?? 0;
       this.wheelNow[i * 3 + 1] = c.wheelSteering(i) ?? 0;
-      this.wheelNow[i * 3 + 2] = c.wheelSuspensionLength(i) ?? CAR.suspRest;
+      this.wheelNow[i * 3 + 2] = c.wheelSuspensionLength(i) ?? this.car.restLength[i];
     }
     if (snap) this.wheelPrev.set(this.wheelNow);
   }
@@ -592,7 +492,7 @@ export class Vehicle {
     if (this.destroyed) return;
     this.hp -= amount;
     // the body is no perfect shield: some of every hit reaches the driver
-    if (this.driver && by && by !== this.driver) this.g.combat.damage(this.driver, amount * 0.32, by, { cause: 'weapon', weapon: 'through the Toyota', pos: point });
+    if (this.driver && by && by !== this.driver) this.g.combat.damage(this.driver, amount * 0.32, by, { cause: 'weapon', weapon: `through the ${CAR_NAME}`, pos: point });
     if (this.hp <= 0) this.destroy(by);
   }
 
@@ -601,11 +501,11 @@ export class Vehicle {
     this.destroyed = true;
     this.clearCorpse();
     const d = this.driver;
-    if (d) { this.eject(false); g.combat.damage(d, 45, by, { cause: 'explosion', weapon: 'Toyota blast' }); }
-    g.combat.explode(this.pos.clone().setY(this.pos.y + 0.6), 5.5, 70, by, 'Toyota blast');
+    if (d) { this.eject(false); g.combat.damage(d, 45, by, { cause: 'explosion', weapon: `${CAR_NAME} blast` }); }
+    g.combat.explode(this.pos.clone().setY(this.pos.y + 0.6), 5.5, 70, by, `${CAR_NAME} blast`);
     g.events.emit('vehicle', { type: 'destroyed', pos: this.pos.clone() });
     this.root.visible = false;
-    this.car.collider.setEnabled(false);
+    this.car.setEnabled(false);
     audio.setEngine(null);
   }
 
@@ -648,7 +548,7 @@ export class Vehicle {
       g.events.emit('vehicle', { type: 'destroyed', pos: this.pos.clone() });
       g.fx.puff(this.pos, 0x9fd8c8, 30, 5, 0.25);
       this.root.visible = false;
-      this.car.collider.setEnabled(false);
+      this.car.setEnabled(false);
       audio.setEngine(null);
       return;
     }
@@ -677,7 +577,7 @@ export class Vehicle {
         if (Math.abs(_p.x) < car.half.x + 0.3 && Math.abs(_p.z) < car.half.z + 0.3 && _p.y > -1.6 && _p.y < 1.4) {
           this.hitCd.set(c.id, g.time + 0.7);
           const dmg = clamp((v - 2) * 11, 12, 160);
-          g.combat.damage(c, dmg, this.driver, { cause: 'vehicle', weapon: 'Toyota', pos: c.motor.center().clone(), dir: _v.set(lv.x, 0, lv.z).normalize() });
+          g.combat.damage(c, dmg, this.driver, { cause: 'vehicle', weapon: CAR_NAME, pos: c.motor.center().clone(), dir: _v.set(lv.x, 0, lv.z).normalize() });
           g.events.emit('vehicle', { type: 'crash', strength: clamp(v / 22, 0.2, 0.7), pos: c.pos.clone() });
           // shed a little speed
           this.body.setLinvel({ x: lv.x * 0.9, y: lv.y, z: lv.z * 0.9 }, true);
@@ -701,26 +601,50 @@ export class Vehicle {
     g.fx.impact(_f, _u.set(0, 1, 0), 0xffc45e, 0.8 + strength * 2);
   }
 
-  /** Interpolated visuals, driver pose, lights and engine sound. Call once per rendered frame. */
+  /** Show one level of detail (0 close-up, 1 middle, 2 far). */
+  private showLod(k: number) {
+    if (k === this.lod) return;
+    this.lod = k;
+    this.assets.levels.forEach((lv, j) => {
+      lv.body.visible = j === k;
+      for (const w of lv.wheels) { w.spin.visible = j === k; if (w.brake) w.brake.visible = j === k; }
+    });
+  }
+
+  /** What the lamps should be doing right now. */
+  lightState(): CarLightState {
+    const occupied = !!this.driver;
+    const s: CarLightState = {
+      mode: this.destroyed ? 'off' : occupied ? 'on' : 'parked',
+      brake: occupied && this.car.braking,
+      // reversing, or stopped with reverse selected
+      reverse: occupied && (this.speed < -0.3 || (this.throttle < -0.05 && this.speed < 1.2)),
+    };
+    return this.lightOverride ? { ...s, ...this.lightOverride } : s;
+  }
+
+  /** Interpolated visuals, lights, steering wheel and engine sound. Call once per rendered frame. */
   sync(alpha: number, dt: number) {
     if (this.destroyed) return;
     const g = this.g;
     this.root.position.lerpVectors(this.prevPos, this.pos, alpha);
     this.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
-    // level of detail: the 117k-triangle model only when the car is close
-    const lod = this.assets.lod;
-    if (lod) {
-      const far = this.root.position.distanceToSquared(g.engine.camera.position) > (this.farLod ? 34 * 34 : 40 * 40);
-      if (far !== this.farLod) {
-        this.farLod = far;
-        this.assets.body.visible = !far;
-        lod.body.visible = far;
-        this.assets.wheels.forEach((w, i) => { w.visible = !far; lod.wheels[i].visible = far; });
-      }
+    // level of detail by distance to the camera: 90k triangles close up, 21k in the middle, 3.7k far away
+    const dist = this.root.position.distanceTo(g.engine.camera.position);
+    let k = this.lod;
+    if (this.lodOverride !== null) k = this.lodOverride;
+    else {
+      if (k === 0 && dist > LOD_RANGE[0][1]) k = 1;
+      if (k === 1 && dist > LOD_RANGE[1][1]) k = 2;
+      if (k === 2 && dist < LOD_RANGE[1][0]) k = 1;
+      if (k === 1 && dist < LOD_RANGE[0][0]) k = 0;
     }
-    // the hull's origin is the model's ground point; the body origin is the same point
+    this.showLod(k);
     // Each wheel model follows its own physics wheel: it rolls by that wheel's rotation (inner and outer wheels turn
     // at different rates in a corner), turns by that wheel's steering angle and rides up and down on its suspension.
+    // At the standing suspension length the hub is exactly where the model has it (the car's lowered stance).
+    let steerAvg = 0;
+    this.demoRoll += this.demoSpin * dt;
     for (let i = 0; i < 4; i++) {
       const holder = this.wheelMeshes[i];
       const base = this.assets.wheelCenters[i];
@@ -728,16 +652,32 @@ export class Vehicle {
       const roll = lerp(this.wheelPrev[o], this.wheelNow[o], alpha);
       const steer = lerp(this.wheelPrev[o + 1], this.wheelNow[o + 1], alpha);
       const len = lerp(this.wheelPrev[o + 2], this.wheelNow[o + 2], alpha);
-      holder.position.set(base.x, base.y + CAR.suspRest - len, base.z);
+      holder.position.set(base.x, base.y + this.car.restLength[i] - len, base.z);
       holder.rotation.set(0, 0, 0);
       holder.rotateY(steer);
-      holder.rotateX(roll);
+      // negative camber: the top of each wheel leans in towards the car
+      holder.rotateZ((base.x < 0 ? -1 : 1) * (i < 2 ? CAR.camberFront : CAR.camberRear));
+      this.wheelSpin[i].rotation.x = roll + this.demoRoll;
+      if (i < 2) steerAvg += steer / 2;
+    }
+    // the steering wheel turns with the road wheels (left-hand drive, seen from the seat it turns the way you steer)
+    const sw = this.assets.steeringWheel;
+    if (sw) {
+      this.steerWheelAngle = steerAvg * CAR.steeringRatio;
+      // the pivot's local +Y is the steering column, pointing back at the driver: clockwise for the driver is negative
+      sw.quaternion.copy(this.steerBase).multiply(_q2.setFromAxisAngle(Y_AXIS, this.steerWheelAngle));
     }
     const d = this.driver;
-    const occupied = !!d;
-    this.headlights.intensity = damp(this.headlights.intensity, occupied ? 420 : 0, 6, dt);
-    this.lampMat.opacity = damp(this.lampMat.opacity, occupied ? 1 : 0, 6, dt);
-    if (this.tailMat) this.tailMat.emissiveIntensity = occupied ? (this.throttle < -0.05 && this.speed > 0.5 ? 5 : 1.4) : 0.5;
+    // lamps
+    const look = this.assets.look;
+    look.setEnvironment(g.engine.scene.environment, g.engine.scene.environmentIntensity);
+    look.state = this.lightState();
+    look.update(dt);
+    const inside = this.cabinView || (!!d?.isPlayer && g.cam.fpBlend > 0.5);
+    look.setInterior(inside, dt);
+    this.headlights.intensity = 440 * look.beam;
+    // the glare belongs to someone looking at the lamps, not to the driver looking over the hood
+    this.lampMat.opacity = inside ? 0 : look.beam;
 
     const seated = d ?? this.corpse;
     if (seated) seated.renderPos.copy(this.seatWorld(_v)); // hips on the left seat, body following the car's tilt
@@ -755,29 +695,77 @@ export class Vehicle {
       }
       if (this.skidT <= 0) { this.skidT = 0.45; if (d?.isPlayer) audio.play('car_skid', { intensity: clamp(lateral / 10, 0.3, 1), volume: 0.7 }); }
     }
+    // crash damage shows: below 45% the engine bay smokes, more and darker as it gets worse
+    const health = this.hp / this.maxHp;
+    if (health < 0.45) {
+      this.smokeT -= dt;
+      if (this.smokeT <= 0) {
+        this.smokeT = lerp(0.05, 0.28, health / 0.45);
+        _p.copy(this.assets.points.engine).applyQuaternion(this.root.quaternion).add(this.root.position);
+        g.fx.mote(_p, health < 0.2 ? 0x2a2c2b : 0x8d9590, 0.7, 1.5, 0.5);
+      }
+    }
 
-    // engine note: a simple four-speed box mapped from road speed
+    // engine note: a six-speed box mapped from road speed; boost is what the turbo is doing
     if (d?.isPlayer) {
       const sp = Math.abs(this.speed);
-      const top = [0, 7, 13, 19.5, 27];
-      if (sp > top[this.gear] * 0.93 && this.gear < 4) this.gear++;
-      else if (this.gear > 1 && sp < top[this.gear - 1] * 0.62) this.gear--;
-      const band = clamp((sp - top[this.gear - 1] * 0.55) / (top[this.gear] - top[this.gear - 1] * 0.55), 0, 1);
-      const target = clamp(0.12 + band * 0.78 + Math.abs(this.throttle) * 0.1, 0.08, 1);
-      this.rpm = damp(this.rpm, target, 7, dt);
-      audio.setEngine({ on: true, rpm: this.rpm, throttle: Math.abs(this.throttle), speed: sp });
+      const top = [0, 4.6, 8.6, 13, 17.6, 22.2, 28];
+      const prevGear = this.gear;
+      if (sp > top[this.gear] * 0.94 && this.gear < 6) this.gear++;
+      else if (this.gear > 1 && sp < top[this.gear - 1] * 0.6) this.gear--;
+      if (this.gear !== prevGear) this.shiftT = this.gear > prevGear ? 0.16 : 0.1;
+      this.shiftT = Math.max(0, this.shiftT - dt);
+      const band = clamp((sp - top[this.gear - 1] * 0.5) / (top[this.gear] - top[this.gear - 1] * 0.5), 0, 1);
+      const target = clamp(0.14 + band * 0.76 + Math.abs(this.throttle) * 0.1, 0.1, 1);
+      this.rpm = damp(this.rpm, target, this.shiftT > 0 ? 16 : 7, dt);
+      // the gearbox cuts the throttle for an instant on an upshift: that is when the turbo vents
+      audio.setEngine({ on: true, rpm: this.rpm, throttle: this.shiftT > 0 ? 0 : Math.abs(this.throttle), speed: sp, boost: this.car.boost, gear: this.gear });
     }
   }
 
-  /** After the driver's rig has been posed: lean it with the car and hide it in first person. */
+  /** After the driver's rig has been posed: sit it in the car, hands on the wheel, and tilt it with the car. */
   afterVisual() {
     const d = this.driver ?? this.corpse;
     if (!d || this.destroyed) return;
-    _q.copy(this.root.quaternion).multiply(_q2.setFromAxisAngle(Y_AXIS, Math.PI));
-    d.rig.root.quaternion.copy(_q);
-    d.rig.root.position.copy(d.renderPos);
-    d.rig.weaponMount.visible = false;
-    void X_AXIS;
+    // facing the way the car faces, leaning back in the seat
+    _q.copy(this.root.quaternion).multiply(_q2.setFromAxisAngle(Y_AXIS, Math.PI)).multiply(_q2.setFromAxisAngle(X_AXIS, -SEAT_RECLINE));
+    const rig = d.rig;
+    rig.root.quaternion.copy(_q);
+    rig.root.position.copy(d.renderPos);
+    rig.weaponMount.visible = false;
+    rig.root.updateMatrixWorld(true);
+    // put the hip joints exactly on the seat, whatever the clip and the lean did to them
+    _p.copy(this.assets.points.hip).applyQuaternion(this.root.quaternion).add(this.root.position);
+    rig.root.position.add(_p.sub(_f.setFromMatrixPosition(rig.bones.Hips.matrixWorld)));
+    rig.root.updateMatrixWorld(true);
+    // feet in the footwell, knees up (the clip sits on a chair: its feet would hang through the floor)
+    const b0 = rig.bones;
+    this.assets.points.pedals.forEach((pedal, k) => {
+      _p.copy(pedal).applyQuaternion(this.root.quaternion).add(this.root.position);
+      _r.set(k === 0 ? -0.25 : 0.2, 1, -0.25).applyQuaternion(this.root.quaternion);
+      solveTwoBone(k === 0 ? b0.ThighL : b0.ThighR, k === 0 ? b0.ShinL : b0.ShinR, k === 0 ? b0.FootL : b0.FootR, _p, _r, 1);
+    });
+    // hands at a quarter to three on the rim, following it through the first part of a turn (then they hold: the
+    // wheel slides through, as when you let it self-centre)
+    const sw = this.assets.steeringWheel;
+    if (!sw || this.corpse === d) return;
+    const b = rig.bones;
+    sw.updateWorldMatrix(true, false);
+    const rim = this.assets.points.wheelRim;
+    _f.setFromMatrixPosition(sw.matrixWorld); // hub of the wheel
+    const hold = clamp(this.steerWheelAngle, -0.75, 0.75);
+    _q2.setFromRotationMatrix(sw.matrixWorld);
+    // the pivot's local X/Z lie in the plane of the rim; undo the part of the turn the hands do not follow
+    const follow = hold - this.steerWheelAngle;
+    for (const sgn of [-1, 1]) {
+      const a = (sgn < 0 ? Math.PI : 0) + follow;
+      _p.set(Math.cos(a) * rim.radius, 0.015, -Math.sin(a) * rim.radius).applyQuaternion(_q2).add(_f);
+      // elbows out and down
+      _r.set(sgn * 0.5, -1, 0).applyQuaternion(this.root.quaternion);
+      // the car's left is the character's left: the rig faces the way the car does
+      const left = sgn < 0;
+      solveTwoBone(left ? b.ArmL : b.ArmR, left ? b.ForeArmL : b.ForeArmR, left ? b.HandL : b.HandR, _p, _r, 1);
+    }
   }
 }
 

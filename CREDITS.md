@@ -25,9 +25,9 @@ Only model files were copied. No code from that project was copied or reused.
   metadata is `"generator": "Khronos glTF Blender I/O v5.1.18"` and a node named `2014 RS.fbx`), so the Sketchfab page
   and author could not be recovered from it.
 - License: **license to be confirmed by Nour.** Until it is, treat the model as not cleared for redistribution.
-- Colors, materials, plates and ride height follow your photo of the real car. The photo itself is kept out of the
-  repository (`car-source/*.png` is git-ignored) because it shows the real registration plate and phone numbers; the
-  copy shown in `/lab` has both blurred.
+- Colors, materials, plates and ride height follow your photo of the real car. The plates carry your registration
+  (40-588-53), as you asked. The photo itself is kept out of the repository (`car-source/*.png` is git-ignored)
+  because it shows the phone numbers on the plate frame; the copy shown in `/lab` has those blurred.
 - Added by the build script, not part of the source model: the sunroof panel (cut out of the roof), the front
   splitter and both number plates. Rebuilt from the source's outline instead of decimated: tyres, brake discs and
   grille slats.
