@@ -9,3 +9,4 @@ artifacts/strips
 artifacts/lab
 artifacts/gait
 .claude/worktrees
+car-source/*.png
