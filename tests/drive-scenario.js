@@ -3,11 +3,11 @@
   if (!v) return 'no vehicle';
   g.startSandbox();
   const a = g.carAssets;
-  const out = { size: a.size.toArray().map((x) => +x.toFixed(2)), wheelR: +a.wheelRadius.toFixed(3), wheels: a.wheelCenters.map((w) => w.toArray().map((x) => +x.toFixed(2))), hullPts: a.hullPoints.length / 3, bodyMeshes: a.body.children.length, wheelTris: a.wheels.map((w) => w.children.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0)) };
+  const out = { size: a.size.toArray().map((x) => +x.toFixed(2)), wheelR: +a.wheelRadius.toFixed(3), wheels: a.wheelCenters.map((w) => w.toArray().map((x) => +x.toFixed(2))), hullPts: a.hulls.map((h) => h.length / 3), triangles: a.levels.map((l) => Math.round(l.triangles)), colliders: v.car.colliders.length };
   // settle on a clear stretch of street pointing north
   const lane = window.__DARB__.api.clearLane(120); out.lane = lane;
   v.setSpawn(lane.x, lane.z - 3, 0); g.fastForward(1.5);
-  out.rest = { y: +v.pos.y.toFixed(3), onGround: v.car.wheelsOnGround(), up: +new (p.pos.constructor)(0, 1, 0).applyQuaternion(v.quat).y.toFixed(3) };
+  out.rest = { y: +v.pos.y.toFixed(3), onGround: v.car.wheelsOnGround(), up: +new (p.pos.constructor)(0, 1, 0).applyQuaternion(v.quat).y.toFixed(3), suspension: [0, 1, 2, 3].map((i) => +v.wheelState(i).suspension.toFixed(3)), standing: v.car.restLength.map((x) => +x.toFixed(3)) };
   p.teleport(lane.x - 2.4, 0.1, lane.z - 3, 0); g.fastForward(0.2);
   out.canEnter = v.canEnter(p);
   g.input.scriptOnce = { interactPressed: true }; g.fastForward(0.3);

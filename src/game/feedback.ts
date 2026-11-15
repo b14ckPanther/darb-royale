@@ -69,7 +69,7 @@ export function installFeedback(g: Game) {
     if (cause === 'zone') line = `${vn}<i>lost to the zone</i>`;
     else if (cause === 'water') line = `${vn}<i>lost at sea</i>`;
     else if (!attacker) line = `${vn}<i>eliminated</i>`;
-    else line = `<b>${esc(attacker.name)}</b><i>${esc(cause === 'vehicle' ? 'Toyota' : weapon)}${head ? ' · head' : ''}</i>${vn}`;
+    else line = `<b>${esc(attacker.name)}</b><i>${esc(cause === 'vehicle' ? 'Octavia RS' : weapon)}${head ? ' · head' : ''}</i>${vn}`;
     // where it happened, in the island's real place names
     line += `<u>${esc(g.locationName(pos))}</u>`;
     g.hud.feed(line, attacker === me || victim === me);

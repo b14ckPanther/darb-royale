@@ -5,12 +5,14 @@ import type { PoseInput } from '../entities/character';
 import { WEAPONS, weaponModel, type WeaponId } from './weapons';
 import { audio } from '../audio/audio';
 import { angleDelta, clamp, damp, lerp } from '../core/math';
+import { Vehicle } from '../entities/vehicle';
 
 const RATE = 30; // snapshots per second
 const SECONDS = 7;
 const FRAMES = RATE * SECONDS;
 const STRIDE = 12; // per combatant: x y z aimYaw aimPitch moveYaw speed aim flags weapon recoil vy
-const CAR_STRIDE = 8; // x y z qx qy qz qw visible
+const CAR_BASE = 8; // x y z qx qy qz qw visible
+const CAR_STRIDE = CAR_BASE + Vehicle.RECORD; // ... then what the wheels and lamps were doing
 const IDS = Object.keys(WEAPONS) as WeaponId[];
 const F_GROUND = 1, F_CROUCH = 2, F_ARMED = 4, F_ALIVE = 8, F_SPRINT = 16, F_SWIM = 32, F_SEATED = 64, F_DROP = 128;
 
@@ -123,6 +125,7 @@ export class Replay {
     if (v) {
       const r = v.root;
       this.car.set([r.position.x, r.position.y, r.position.z, r.quaternion.x, r.quaternion.y, r.quaternion.z, r.quaternion.w, r.visible && !v.destroyed ? 1 : 0], f * CAR_STRIDE);
+      v.record(this.car, f * CAR_STRIDE + CAR_BASE);
     }
     this.head = (f + 1) % FRAMES;
     this.size = Math.min(FRAMES, this.size + 1);
@@ -257,12 +260,13 @@ export class Replay {
       v.root.visible = c[o + 7] > 0.5;
       v.root.position.set(lerp(c[o], c[o1], f), lerp(c[o + 1], c[o1 + 1], f), lerp(c[o + 2], c[o1 + 2], f));
       v.root.quaternion.set(c[o + 3], c[o + 4], c[o + 5], c[o + 6]).slerp(_carQ.set(c[o1 + 3], c[o1 + 4], c[o1 + 5], c[o1 + 6]), f);
-      // anyone recorded in the seat sits in the car as replayed, turned the way it is turned
+      // its wheels roll and steer and its lamps are lit as they were
+      v.showRecorded(c, o + CAR_BASE, o1 + CAR_BASE, f, dt * speed);
+      // anyone recorded in the seat sits in the car as replayed, turned the way it is turned, hands on the wheel
       g.combatants.forEach((cb, ci) => {
         if ((d[(i0 * this.count + ci) * STRIDE + 8] & F_SEATED) === 0 || !cb.rig.root.visible) return;
         cb.renderPos.copy(v.seatWorld(_a));
-        cb.rig.root.position.copy(cb.renderPos);
-        cb.rig.root.quaternion.copy(v.root.quaternion).multiply(_carQ.setFromAxisAngle(_b.set(0, 1, 0), Math.PI));
+        v.seatRig(cb, (d[(i0 * this.count + ci) * STRIDE + 8] & F_ALIVE) !== 0);
       });
     }
     // shots that happen in this slice of time

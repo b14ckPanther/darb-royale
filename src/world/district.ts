@@ -209,7 +209,7 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
     return inLot(x, z) ? LOT_TOP : 0;
   }
 
-  // The Toyota parks at the building that hosts it (the YellowShifts forecourt); keep that spot free of clutter.
+  // The car parks at the building that hosts it (the YellowShifts forecourt); keep that spot free of clutter.
   const carSpawn = buildings.find((b) => b.carSpawn)?.carSpawn ?? CAR_SPAWN;
   if (carSpawn === CAR_SPAWN) for (let i = 0; i <= 3; i++) placed.push({ x: CAR_SPAWN.x + i * 4.5, z: CAR_SPAWN.z, r: 3.2 });
   else placed.push({ x: carSpawn.x, z: carSpawn.z, r: 4.2 });

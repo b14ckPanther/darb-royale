@@ -157,7 +157,7 @@ const report = (rows) => { for (const [name, ok, detail] of rows) { console.log(
     { fresh(); const v = g.vehicle; p.giveItem('aid', 1); p.hp = 40;
       if (v) { p.teleport(lane.x - 2.4, 0.1, lane.z - 3, 0); v.setSpawn(lane.x, lane.z - 3, 0); g.fastForward(0.8); g.combat.startUse(p, 'aid'); g.fastForward(0.5); const entered = v.tryEnter(p); g.fastForward(0.3);
         const blocked = g.combat.startUse(p, 'aid') === false;
-        check('getting in the Toyota cancels the use; items cannot be used while driving', entered && p.useItem === null && p.items.aid === 1 && blocked, { entered, use: p.useItem, aid: p.items.aid, blocked });
+        check('getting in the car cancels the use; items cannot be used while driving', entered && p.useItem === null && p.items.aid === 1 && blocked, { entered, use: p.useItem, aid: p.items.aid, blocked });
         v.eject(); g.fastForward(0.3); } }
 
     // ---- 8. quick-use keys, progress ring, HUD counts

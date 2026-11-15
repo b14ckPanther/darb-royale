@@ -27,7 +27,7 @@ const CAR = {
   boostDown: 7,
   maxSpeed: 26, // m/s forward (94 km/h): the island is 250 m across
   maxReverse: 8,
-  brake: 140,
+  brake: 100,
   handbrake: 75,
   steerMax: 0.6,
   steerMin: 0.14,
@@ -238,7 +238,7 @@ export class Vehicle {
   private skidT = 0;
   private smokeT = 0;
   private hitCd = new Map<number, number>();
-  private headlights: THREE.SpotLight;
+  readonly headlights: THREE.SpotLight;
   private lampMat: THREE.SpriteMaterial;
   private spawn = { x: 0, y: 0.6, z: 0, yaw: 0 };
   private lookIdle = 0;
@@ -266,8 +266,10 @@ export class Vehicle {
   readonly seat = new THREE.Vector3();
   /** The driver's eyes in car space (first-person camera). */
   readonly eye = new THREE.Vector3();
-  /** Height of the eyes above the seated character's root: what the first-person camera adds to that position. */
-  get eyeHeight() { return this.eye.y - this.seat.y; }
+  /** The driver's eyes in the world, on the car as it is drawn this frame. */
+  eyeWorld(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.eye).applyQuaternion(this.root.quaternion).add(this.root.position);
+  }
   body: RAPIER.RigidBody;
 
   constructor(private g: Game, readonly assets: CarAssets) {
@@ -303,7 +305,8 @@ export class Vehicle {
       lamp.name = 'fx:car-headlamp';
       this.root.add(lamp);
     }
-    const hz = P.headlamps[0].z - 0.1;
+    // just ahead of the nose, so that no part of the car itself stands in the beam
+    const hz = -this.car.half.z - 0.06;
     const sl = (this.headlights = new THREE.SpotLight(0xffeccc, 0, 48, 0.52, 0.55, 1.3));
     sl.position.set(0, P.headlamps[0].y, hz);
     sl.target.position.set(0, -0.25, hz - 12);
@@ -313,7 +316,8 @@ export class Vehicle {
   }
 
   setSpawn(x: number, z: number, yaw: number) {
-    this.spawn = { x, y: g0(this.g, x, z) + 0.55, z, yaw };
+    // set down from just above the ground: the suspension is short, a long drop would slam it onto its stops
+    this.spawn = { x, y: g0(this.g, x, z) + 0.2, z, yaw };
     this.reset();
   }
 
@@ -623,14 +627,9 @@ export class Vehicle {
     return this.lightOverride ? { ...s, ...this.lightOverride } : s;
   }
 
-  /** Interpolated visuals, lights, steering wheel and engine sound. Call once per rendered frame. */
-  sync(alpha: number, dt: number) {
-    if (this.destroyed) return;
-    const g = this.g;
-    this.root.position.lerpVectors(this.prevPos, this.pos, alpha);
-    this.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
-    // level of detail by distance to the camera: 90k triangles close up, 21k in the middle, 3.7k far away
-    const dist = this.root.position.distanceTo(g.engine.camera.position);
+  /** Pick the level of detail for where the camera is: 90k triangles close up, 21k in the middle, 3.7k far away. */
+  private updateLod() {
+    const dist = this.root.position.distanceTo(this.g.engine.camera.position);
     let k = this.lod;
     if (this.lodOverride !== null) k = this.lodOverride;
     else {
@@ -640,44 +639,85 @@ export class Vehicle {
       if (k === 1 && dist < LOD_RANGE[0][0]) k = 0;
     }
     this.showLod(k);
-    // Each wheel model follows its own physics wheel: it rolls by that wheel's rotation (inner and outer wheels turn
-    // at different rates in a corner), turns by that wheel's steering angle and rides up and down on its suspension.
-    // At the standing suspension length the hub is exactly where the model has it (the car's lowered stance).
-    let steerAvg = 0;
-    this.demoRoll += this.demoSpin * dt;
-    for (let i = 0; i < 4; i++) {
-      const holder = this.wheelMeshes[i];
-      const base = this.assets.wheelCenters[i];
-      const o = i * 3;
-      const roll = lerp(this.wheelPrev[o], this.wheelNow[o], alpha);
-      const steer = lerp(this.wheelPrev[o + 1], this.wheelNow[o + 1], alpha);
-      const len = lerp(this.wheelPrev[o + 2], this.wheelNow[o + 2], alpha);
-      holder.position.set(base.x, base.y + this.car.restLength[i] - len, base.z);
-      holder.rotation.set(0, 0, 0);
-      holder.rotateY(steer);
-      // negative camber: the top of each wheel leans in towards the car
-      holder.rotateZ((base.x < 0 ? -1 : 1) * (i < 2 ? CAR.camberFront : CAR.camberRear));
-      this.wheelSpin[i].rotation.x = roll + this.demoRoll;
-      if (i < 2) steerAvg += steer / 2;
-    }
-    // the steering wheel turns with the road wheels (left-hand drive, seen from the seat it turns the way you steer)
+  }
+
+  /**
+   * Put wheel `i` where its physics wheel is: rolled, steered, and riding on its suspension. At the standing
+   * suspension length the hub is exactly where the model has it (the car's lowered stance).
+   */
+  private poseWheel(i: number, roll: number, steer: number, len: number) {
+    const holder = this.wheelMeshes[i];
+    const base = this.assets.wheelCenters[i];
+    holder.position.set(base.x, base.y + this.car.restLength[i] - len, base.z);
+    holder.rotation.set(0, 0, 0);
+    holder.rotateY(steer);
+    // negative camber: the top of each wheel leans in towards the car
+    holder.rotateZ((base.x < 0 ? -1 : 1) * (i < 2 ? CAR.camberFront : CAR.camberRear));
+    this.wheelSpin[i].rotation.x = roll + this.demoRoll;
+  }
+
+  /** The steering wheel turns with the road wheels (seen from the seat it turns the way you steer). */
+  private poseSteeringWheel(steer: number) {
     const sw = this.assets.steeringWheel;
-    if (sw) {
-      this.steerWheelAngle = steerAvg * CAR.steeringRatio;
-      // the pivot's local +Y is the steering column, pointing back at the driver: clockwise for the driver is negative
-      sw.quaternion.copy(this.steerBase).multiply(_q2.setFromAxisAngle(Y_AXIS, this.steerWheelAngle));
-    }
-    const d = this.driver;
-    // lamps
-    const look = this.assets.look;
+    if (!sw) return;
+    this.steerWheelAngle = steer * CAR.steeringRatio;
+    // the pivot's local +Y is the steering column, pointing back at the driver: clockwise for the driver is negative
+    sw.quaternion.copy(this.steerBase).multiply(_q2.setFromAxisAngle(Y_AXIS, this.steerWheelAngle));
+  }
+
+  private updateLamps(state: CarLightState, inside: boolean, dt: number) {
+    const g = this.g, look = this.assets.look;
     look.setEnvironment(g.engine.scene.environment, g.engine.scene.environmentIntensity);
-    look.state = this.lightState();
+    look.state = state;
     look.update(dt);
-    const inside = this.cabinView || (!!d?.isPlayer && g.cam.fpBlend > 0.5);
     look.setInterior(inside, dt);
     this.headlights.intensity = 440 * look.beam;
     // the glare belongs to someone looking at the lamps, not to the driver looking over the hood
     this.lampMat.opacity = inside ? 0 : look.beam;
+  }
+
+  /** Numbers per frame the final-kill replay keeps to show the car as it was: 4 rolls, 2 steers, 4 suspension lengths, lamps. */
+  static readonly RECORD = 11;
+
+  /** Write the car's visible state (wheels, lamps) into a replay frame. */
+  record(out: Float32Array, o: number) {
+    for (let i = 0; i < 4; i++) { out[o + i] = this.wheelNow[i * 3]; out[o + 6 + i] = this.wheelNow[i * 3 + 2]; }
+    out[o + 4] = this.wheelNow[1];
+    out[o + 5] = this.wheelNow[4];
+    const s = this.lightState();
+    out[o + 10] = ['off', 'parked', 'day', 'on'].indexOf(s.mode) + (s.brake ? 4 : 0) + (s.reverse ? 8 : 0);
+  }
+
+  /** Show the car as recorded, between two replay frames: wheels turning and steering, suspension, lamps. */
+  showRecorded(a: Float32Array, o0: number, o1: number, f: number, dt: number) {
+    this.updateLod();
+    const steerL = lerp(a[o0 + 4], a[o1 + 4], f), steerR = lerp(a[o0 + 5], a[o1 + 5], f);
+    for (let i = 0; i < 4; i++) this.poseWheel(i, lerp(a[o0 + i], a[o1 + i], f), i === 0 ? steerL : i === 1 ? steerR : 0, lerp(a[o0 + 6 + i], a[o1 + 6 + i], f));
+    this.poseSteeringWheel((steerL + steerR) / 2);
+    const bits = Math.round(a[o0 + 10]);
+    this.updateLamps({ mode: (['off', 'parked', 'day', 'on'] as const)[bits & 3], brake: (bits & 4) !== 0, reverse: (bits & 8) !== 0 }, false, dt);
+  }
+
+  /** Interpolated visuals, lights, steering wheel and engine sound. Call once per rendered frame. */
+  sync(alpha: number, dt: number) {
+    if (this.destroyed) return;
+    const g = this.g;
+    this.root.position.lerpVectors(this.prevPos, this.pos, alpha);
+    this.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
+    this.updateLod();
+    // Each wheel model follows its own physics wheel: it rolls by that wheel's rotation (inner and outer wheels turn
+    // at different rates in a corner), turns by that wheel's steering angle and rides up and down on its suspension.
+    let steerAvg = 0;
+    this.demoRoll += this.demoSpin * dt;
+    for (let i = 0; i < 4; i++) {
+      const o = i * 3;
+      const steer = lerp(this.wheelPrev[o + 1], this.wheelNow[o + 1], alpha);
+      this.poseWheel(i, lerp(this.wheelPrev[o], this.wheelNow[o], alpha), steer, lerp(this.wheelPrev[o + 2], this.wheelNow[o + 2], alpha));
+      if (i < 2) steerAvg += steer / 2;
+    }
+    this.poseSteeringWheel(steerAvg);
+    const d = this.driver;
+    this.updateLamps(this.lightState(), this.cabinView || (!!d?.isPlayer && g.cam.fpBlend > 0.5), dt);
 
     const seated = d ?? this.corpse;
     if (seated) seated.renderPos.copy(this.seatWorld(_v)); // hips on the left seat, body following the car's tilt
@@ -718,8 +758,9 @@ export class Vehicle {
       const band = clamp((sp - top[this.gear - 1] * 0.5) / (top[this.gear] - top[this.gear - 1] * 0.5), 0, 1);
       const target = clamp(0.14 + band * 0.76 + Math.abs(this.throttle) * 0.1, 0.1, 1);
       this.rpm = damp(this.rpm, target, this.shiftT > 0 ? 16 : 7, dt);
-      // the gearbox cuts the throttle for an instant on an upshift: that is when the turbo vents
-      audio.setEngine({ on: true, rpm: this.rpm, throttle: this.shiftT > 0 ? 0 : Math.abs(this.throttle), speed: sp, boost: this.car.boost, gear: this.gear });
+      // the gearbox eases the throttle for an instant on a change (the note dips, the exhaust crackles); the diverter
+      // valve is kept for a real lift of the foot, or it would hiss four times on the way to 60 km/h
+      audio.setEngine({ on: true, rpm: this.rpm, throttle: Math.abs(this.throttle) * (this.shiftT > 0 ? 0.3 : 1), speed: sp, boost: this.car.boost, gear: this.gear });
     }
   }
 
@@ -727,11 +768,19 @@ export class Vehicle {
   afterVisual() {
     const d = this.driver ?? this.corpse;
     if (!d || this.destroyed) return;
+    this.seatRig(d, this.corpse !== d);
+  }
+
+  /**
+   * Sit a posed character in the driver's seat of the car as it is drawn right now (live or in the replay): leaning
+   * back, hips on the seat, feet in the footwell and - unless `hands` is off - hands on the steering wheel.
+   */
+  seatRig(d: Combatant, hands = true) {
     // facing the way the car faces, leaning back in the seat
     _q.copy(this.root.quaternion).multiply(_q2.setFromAxisAngle(Y_AXIS, Math.PI)).multiply(_q2.setFromAxisAngle(X_AXIS, -SEAT_RECLINE));
     const rig = d.rig;
     rig.root.quaternion.copy(_q);
-    rig.root.position.copy(d.renderPos);
+    rig.root.position.copy(this.seatWorld(_v));
     rig.weaponMount.visible = false;
     rig.root.updateMatrixWorld(true);
     // put the hip joints exactly on the seat, whatever the clip and the lean did to them
@@ -739,17 +788,16 @@ export class Vehicle {
     rig.root.position.add(_p.sub(_f.setFromMatrixPosition(rig.bones.Hips.matrixWorld)));
     rig.root.updateMatrixWorld(true);
     // feet in the footwell, knees up (the clip sits on a chair: its feet would hang through the floor)
-    const b0 = rig.bones;
+    const b = rig.bones;
     this.assets.points.pedals.forEach((pedal, k) => {
       _p.copy(pedal).applyQuaternion(this.root.quaternion).add(this.root.position);
       _r.set(k === 0 ? -0.25 : 0.2, 1, -0.25).applyQuaternion(this.root.quaternion);
-      solveTwoBone(k === 0 ? b0.ThighL : b0.ThighR, k === 0 ? b0.ShinL : b0.ShinR, k === 0 ? b0.FootL : b0.FootR, _p, _r, 1);
+      solveTwoBone(k === 0 ? b.ThighL : b.ThighR, k === 0 ? b.ShinL : b.ShinR, k === 0 ? b.FootL : b.FootR, _p, _r, 1);
     });
     // hands at a quarter to three on the rim, following it through the first part of a turn (then they hold: the
     // wheel slides through, as when you let it self-centre)
     const sw = this.assets.steeringWheel;
-    if (!sw || this.corpse === d) return;
-    const b = rig.bones;
+    if (!sw || !hands) return;
     sw.updateWorldMatrix(true, false);
     const rim = this.assets.points.wheelRim;
     _f.setFromMatrixPosition(sw.matrixWorld); // hub of the wheel

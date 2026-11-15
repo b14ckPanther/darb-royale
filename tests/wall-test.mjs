@@ -18,7 +18,7 @@ try {
   console.log(`  walk:  ${c.walkRuns} runs / ${c.walkSteps} steps (sprint, jump, crouch; ${c.skippedStarts} blocked start points skipped)`);
   console.log(`  shots: ${c.shots} fired at every collider, checked against ${res.visualTriangles} rendered triangles (${c.shotEdgeRetests} edge grazes re-tested)`);
   console.log(`  controller safety net used ${c.controllerRejects} times in ${c.walkSteps} steps`);
-  console.log(`  drive: ${res.driveTested ? `${c.driveRuns} runs / ${c.driveSteps} steps, ${Math.round(c.driveDistance ?? 0)} m driven flat out (${c.driveSkipped ?? 0} blocked start points skipped); Toyota itself walked into and shot at` : 'vehicle not built yet'}`);
+  console.log(`  drive: ${res.driveTested ? `${c.driveRuns} runs / ${c.driveSteps} steps, ${Math.round(c.driveDistance ?? 0)} m driven flat out (${c.driveSkipped ?? 0} blocked start points skipped); the car itself walked into and shot at` : 'vehicle not built yet'}`);
   if (!res.ok) {
     console.log(`  failures: ${res.failureCount}`, res.byType);
     for (const f of res.failures.slice(0, 25)) console.log(`   - [${f.type}] ${f.solid}: ${f.detail}`);

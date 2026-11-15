@@ -33,7 +33,7 @@ export interface BuildingInfo {
   height: number;
   /** Light effects (beams, radar sweeps, beacons) in world space. */
   effects: FxSpec[];
-  /** Where the Toyota parks, if this building hosts it. */
+  /** Where the car parks, if this building hosts it. */
   carSpawn?: { x: number; z: number; yaw: number };
 }
 
@@ -56,7 +56,7 @@ export interface BuildingDraft {
   outline?: [number, number][];
   /** Beams of light, radar sweeps and beacons (pure light, no collider). */
   effects?: FxSpec[];
-  /** Local [x, z, yaw] where the Toyota parks (yaw 0 = nose towards -Z). */
+  /** Local [x, z, yaw] where the car parks (yaw 0 = nose towards -Z). */
   carSpawn?: [number, number, number];
 }
 

@@ -43,8 +43,19 @@ const res = await page.evaluate(async () => {
   g.combat.damage(foe, 999, p, { cause: 'weapon', weapon: 'Pulse Carbine', pos: foe.pos.clone() }); await listen(900);
   // car
   // car: on an open stretch of street
-  const lane = window.__DARB__.api.clearLane(60); p.teleport(lane.x - 2.4, 0.1, lane.z - 3, 0); await wait(200);
-  const v = g.vehicle; if (v) { v.setSpawn(lane.x, lane.z - 3, 0); await wait(600); v.tryEnter(p); g.input.script = { throttle: 1 }; await listen(1500); g.input.script = {}; v.eject(); }
+  const lane = window.__DARB__.api.clearLane(110); p.teleport(lane.x - 2.4, 0.1, lane.z - 3, 0); await wait(200);
+  const v = g.vehicle;
+  if (v) {
+    v.setSpawn(lane.x, lane.z - 3, 0); await wait(600); v.tryEnter(p);
+    // flat out through the gears: the turbo spools (whistle climbs with boost) and each change up crackles ...
+    g.input.script = { throttle: 1 }; await listen(3200);
+    const eng = rt.engine;
+    out.turbo = { boost: +v.car.boost.toFixed(2), gain: eng.n ? +eng.n.turbo.gain.value.toFixed(3) : 0, whistleHz: eng.n ? Math.round(eng.n.whistleA.frequency.value) : 0, pops: eng.events.pops, kmh: Math.round(v.speed * 3.6) };
+    // ... and lifting off on boost vents it through the diverter valve
+    g.input.script = {}; await listen(500);
+    out.turbo.vents = eng.events.vents;
+    v.eject();
+  }
   // zone pressure: jump the zone forward
   for (let i = 0; i < 9; i++) { g.fastForward(8); sample(); await wait(30); }
   await listen(800);
@@ -64,6 +75,13 @@ else {
   if (res.state !== 'running') bad.push(`AudioContext is ${res.state}`);
   for (const k of ['sfx', 'music', 'ambience', 'master']) if (!(res.rms[k] > 0.0005)) bad.push(`${k} bus is silent`);
   if (res.peaks.master > 1.0) bad.push(`master clips (peak ${res.peaks.master})`);
+  const tb = res.turbo;
+  if (!tb) bad.push('no car to listen to');
+  else {
+    if (!(tb.boost > 0.8 && tb.gain > 0.02 && tb.whistleHz > 5000)) bad.push(`turbo does not spool: boost ${tb.boost}, level ${tb.gain}, whistle ${tb.whistleHz} Hz`);
+    if (!(tb.pops >= 1)) bad.push('no exhaust crackle on a change up');
+    if (tb.vents !== 1) bad.push(`diverter valve sounded ${tb.vents} times for one lift of the throttle`);
+  }
   for (const need of ['step', 'carbine_fire', 'reload_start', 'reload_end', 'heal_start', 'use_bandage', 'heal_done', 'jump', 'land', 'dissolve', 'kill_confirm', 'hit_marker', 'car_door', 'zone_warning', 'zone_shrink', 'match_start', 'drop_land', 'pickup_weapon'])
     if (!res.played[need] && need !== 'pickup_weapon' && need !== 'hit_marker') bad.push(`"${need}" never played`);
 }
