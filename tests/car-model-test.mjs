@@ -57,7 +57,7 @@ const only = (name, ...allowed) => { const m = [...L0.mats(L0.nodes.get(name))];
 only('hood', 'carbon');
 only('roof', 'carbon');
 only('sunroof_glass', 'sunroof_glass');
-only('splitter', 'gloss_black');
+only('splitter', 'splitter_black');
 for (const d of ['door_fl', 'door_fr', 'door_rl', 'door_rr', 'shell', 'boot', 'bumper_front']) check(L0.mats(L0.nodes.get(d)).has('paint') && !L0.mats(L0.nodes.get(d)).has('carbon'), `${d} is not painted`);
 for (const n of ['hood', 'roof', 'plate_front', 'plate_rear']) {
   let uv = true;

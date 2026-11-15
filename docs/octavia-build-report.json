@@ -25,14 +25,15 @@
  "lods": [
   {
    "lod": 0,
-   "triangles": 90014,
+   "triangles": 91534,
    "parts": {
     "badge_front": 620,
     "badge_rear": 1419,
+    "badge_rs": 2,
     "boot": 3010,
     "bumper_front": 3999,
     "bumper_rear": 4099,
-    "cabin": 4953,
+    "cabin": 6471,
     "door_fl": 1329,
     "door_fr": 1328,
     "door_rl": 1329,
@@ -64,8 +65,8 @@
     "windows": 1850,
     "wipers": 398
    },
-   "bytes": 1349724,
-   "primitives": 111
+   "bytes": 1337328,
+   "primitives": 112
   },
   {
    "lod": 1,
@@ -77,8 +78,8 @@
     "wheel_rl": 1415,
     "wheel_rr": 1414
    },
-   "bytes": 382164,
-   "primitives": 41
+   "bytes": 382068,
+   "primitives": 44
   },
   {
    "lod": 2,
@@ -90,8 +91,8 @@
     "wheel_rl": 224,
     "wheel_rr": 223
    },
-   "bytes": 126720,
-   "primitives": 28
+   "bytes": 128040,
+   "primitives": 29
   }
  ],
  "parts": [
@@ -334,7 +335,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 2809,
    "part": "grille_lower",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     1300,
     179,
@@ -425,7 +426,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 480,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     198,
     0,
@@ -438,7 +439,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 5856,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     500,
     0,
@@ -490,7 +491,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 640,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     200,
     0,
@@ -503,7 +504,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 184,
    "part": "grille_lower",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     184,
     0,
@@ -516,7 +517,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 184,
    "part": "grille_lower",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     184,
     0,
@@ -529,7 +530,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 2304,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     300,
     59,
@@ -555,7 +556,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 320,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     120,
     0,
@@ -568,7 +569,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 192,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     94,
     0,
@@ -724,7 +725,7 @@
    "sourceMaterial": "chrome",
    "sourceTriangles": 6256,
    "part": "headlight_l/_r",
-   "material": "chrome_dark",
+   "material": "smoked_chrome",
    "kept": [
     499,
     99,
@@ -867,7 +868,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 35040,
    "part": "grille",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     680,
     200,
@@ -880,7 +881,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 5216,
    "part": "grille",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     848,
     240,
@@ -893,7 +894,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 38466,
    "part": "grille",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     748,
     220,
@@ -1075,7 +1076,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 712,
    "part": "grille_lower",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     300,
     268,
@@ -1231,7 +1232,7 @@
    "sourceMaterial": "material",
    "sourceTriangles": 3156,
    "part": "grille_lower",
-   "material": "gloss_black",
+   "material": "grille_black",
    "kept": [
     1400,
     260,

@@ -56,16 +56,16 @@ T = {
     'body11': ('shell', 'paint', (2800, 760, 160), '', 'front fenders, both sides'),
     'body15': ('bumper_front', 'paint', (4000, 950, 210), '', 'front bumper'),
     # ---- grille
-    'gum': ('grille', 'gloss_black', (1, 1, 0), '', 'left half of the vertical slats inside the grille frame (rebuilt, see build_slats)'),
-    'gum01': ('grille', 'gloss_black', (1, 1, 0), '', 'right half of the vertical slats (rebuilt)'),
-    'gum00': ('grille', 'gloss_black', (850, 240, 60), '', 'grille frame'),
+    'gum': ('grille', 'grille_black', (1, 1, 0), '', 'left half of the vertical slats inside the grille frame (rebuilt, see build_slats)'),
+    'gum01': ('grille', 'grille_black', (1, 1, 0), '', 'right half of the vertical slats (rebuilt)'),
+    'gum00': ('grille', 'grille_black', (850, 240, 60), '', 'grille frame'),
     'black00': ('grille', 'satin_black', (32, 32, 12), '', 'box closing the grille opening from behind'),
     'black01': ('grille', 'satin_black', (80, 0, 0), '', 'shelf behind the top of the grille'),
-    'body12': ('grille_lower', 'gloss_black', (1300, 180, 0), '', 'honeycomb in the centre lower intake'),
-    'gum28': ('grille_lower', 'gloss_black', (1400, 260, 40), '', 'frames and honeycomb of the three lower intakes'),
-    'gum15': ('grille_lower', 'gloss_black', (300, 60, 0), '', 'bars across the centre intake'),
-    'chrome10': ('grille_lower', 'gloss_black', (184, 0, 0), '', 'upright in the centre intake, left'),
-    'chrome11': ('grille_lower', 'gloss_black', (184, 0, 0), '', 'upright in the centre intake, right'),
+    'body12': ('grille_lower', 'grille_black', (1300, 180, 0), '', 'honeycomb in the centre lower intake'),
+    'gum28': ('grille_lower', 'grille_black', (1400, 260, 40), '', 'frames and honeycomb of the three lower intakes'),
+    'gum15': ('grille_lower', 'grille_black', (300, 60, 0), '', 'bars across the centre intake'),
+    'chrome10': ('grille_lower', 'grille_black', (184, 0, 0), '', 'upright in the centre intake, left'),
+    'chrome11': ('grille_lower', 'grille_black', (184, 0, 0), '', 'upright in the centre intake, right'),
     'gum30': ('grille_lower', 'satin_black', (300, 0, 0), '', 'box in the middle of the centre intake (radar sensor housing)'),
     # ---- headlights
     'glass00': ('headlight', 'lens_clear', (700, 200, 60), 'LR', 'clear cover over each headlight'),
@@ -73,14 +73,14 @@ T = {
     'chrome28': ('headlight', 'lamp_amber', (700, 80, 16), 'LR', 'fine reflector grid in the outer corner of the headlight: the amber corner'),
     'o_glass00': ('headlight', 'lamp_amber', (120, 0, 0), 'LR', 'orange bulb in front of that corner reflector'),
     'd_glass03': ('headlight', 'lamp_head', (300, 80, 16), 'LR', 'projector lens (the dipped beam)'),
-    'chrome12': ('headlight', 'chrome_dark', (300, 60, 0), 'LR', 'ring round the projector lens'),
+    'chrome12': ('headlight', 'smoked_chrome', (300, 60, 0), 'LR', 'ring round the projector lens'),
     'gum19': ('headlight', 'satin_black', (400, 80, 0), 'LR', 'projector shroud'),
-    'chrome04': ('headlight', 'chrome_dark', (200, 0, 0), 'LR', 'inner reflector bowl'),
-    'chrome05': ('headlight', 'chrome_dark', (500, 0, 0), 'LR', 'ribs on the headlight floor'),
-    'chrome09': ('headlight', 'chrome_dark', (200, 0, 0), 'LR', 'trim lines on the inner edge'),
-    'chrome14': ('headlight', 'chrome_dark', (120, 0, 0), 'LR', 'reflector step behind the projector'),
-    'chrome15': ('headlight', 'chrome_dark', (96, 0, 0), 'LR', 'two bands over the corner reflector'),
-    'chrome27': ('headlight', 'chrome_dark', (500, 100, 0), 'LR', 'headlight bezel'),
+    'chrome04': ('headlight', 'smoked_chrome', (200, 0, 0), 'LR', 'inner reflector bowl'),
+    'chrome05': ('headlight', 'smoked_chrome', (500, 0, 0), 'LR', 'ribs on the headlight floor'),
+    'chrome09': ('headlight', 'smoked_chrome', (200, 0, 0), 'LR', 'trim lines on the inner edge'),
+    'chrome14': ('headlight', 'smoked_chrome', (120, 0, 0), 'LR', 'reflector step behind the projector'),
+    'chrome15': ('headlight', 'smoked_chrome', (96, 0, 0), 'LR', 'two bands over the corner reflector'),
+    'chrome27': ('headlight', 'smoked_chrome', (500, 100, 0), 'LR', 'headlight bezel'),
     'gum12': ('headlight', 'satin_black', (300, 80, 0), 'LR', 'headlight floor'),
     'gum13': ('headlight', 'satin_black', (300, 80, 0), 'LR', 'headlight surround'),
     'gum16': ('headlight', 'satin_black', (120, 0, 0), 'LR', 'shade over the inner reflector'),
@@ -175,7 +175,7 @@ W = [
 # replaces every one of these by name (src/entities/carMaterials.ts).
 MATS = {
     'paint': ((0.012, 0.06, 0.42), 0.6, 0.3, 1, None), 'carbon': ((0.03, 0.03, 0.034), 0.2, 0.45, 1, None),
-    'gloss_black': ((0.006, 0.006, 0.008), 0, 0.08, 1, None), 'satin_black': ((0.012, 0.012, 0.013), 0, 0.55, 1, None),
+    'gloss_black': ((0.006, 0.006, 0.008), 0, 0.08, 1, None), 'grille_black': ((0.005, 0.005, 0.006), 0, 0.22, 1, None), 'splitter_black': ((0.006, 0.006, 0.008), 0, 0.12, 1, None), 'smoked_chrome': ((0.03, 0.03, 0.035), 1, 0.3, 1, None), 'satin_black': ((0.012, 0.012, 0.013), 0, 0.55, 1, None),
     'rubber': ((0.01, 0.01, 0.01), 0, 0.9, 1, None), 'rim': ((0.012, 0.012, 0.014), 0.7, 0.3, 1, None),
     'chrome': ((0.75, 0.76, 0.78), 1, 0.1, 1, None), 'chrome_dark': ((0.2, 0.2, 0.22), 1, 0.2, 1, None),
     'disc': ((0.3, 0.3, 0.31), 0.9, 0.4, 1, None), 'caliper': ((0.6, 0.015, 0.015), 0.2, 0.35, 1, None),
@@ -187,7 +187,7 @@ MATS = {
     'lamp_amber': ((0.9, 0.45, 0.05), 0.3, 0.3, 1, (1, 0.45, 0.02)), 'lamp_fog': ((0.9, 0.9, 0.9), 0.3, 0.3, 1, (1, 1, 0.95)),
     'lamp_tail': ((0.5, 0.02, 0.02), 0, 0.3, 1, (1, 0.03, 0.02)), 'lamp_brake': ((0.5, 0.02, 0.02), 0.3, 0.3, 1, (1, 0.03, 0.02)),
     'lamp_reverse': ((0.9, 0.9, 0.9), 0.5, 0.3, 1, (1, 1, 1)), 'plate': ((0.95, 0.75, 0.05), 0, 0.5, 1, None),
-    'interior': ((0.03, 0.03, 0.033), 0, 0.8, 1, None), 'interior_dark': ((0.012, 0.012, 0.013), 0, 0.8, 1, None),
+    'badge_rs': ((0.02, 0.02, 0.02), 0.5, 0.3, 1, None), 'interior': ((0.03, 0.03, 0.033), 0, 0.8, 1, None), 'interior_dark': ((0.012, 0.012, 0.013), 0, 0.8, 1, None),
     'seat': ((0.02, 0.02, 0.022), 0, 0.7, 1, None), 'collider': ((1, 0, 1), 0, 1, 1, None),
 }
 
@@ -498,10 +498,11 @@ def empty(name, parent=None, loc=(0, 0, 0), rot=None):
     return e
 
 
-def parent_to(o, p):
-    """Parent a mesh whose data is in car space under a pivot, keeping it where it is."""
+def parent_to(o, p, space=None):
+    """Parent a mesh whose data is in car space under a pivot. `space` is the pivot's own placement in car space;
+    without it the pivot's world placement is used (the mesh stays exactly where it is)."""
     bpy.context.view_layer.update()
-    inv = p.matrix_world.inverted()
+    inv = (space if space is not None else p.matrix_world).inverted()
     o.data.transform(inv)
     o.parent = p
     o.matrix_parent_inverse = Matrix.Identity(4)
@@ -529,6 +530,9 @@ for o in [o for o in scene.objects if o.type != 'MESH']:
 
 source_tris = {n: tri_count(o.data) for n, o in src.items()}
 source_mat = {n: o.data.materials[0].name for n, o in src.items()}
+# the source's materials keep their names out of the way of the game's (Blender would rename ours to 'chrome.001')
+for m in bpy.data.materials:
+    m.name = 'src:' + m.name
 lo = np.min([bounds(o.data)[0] for o in src.values()], axis=0)
 hi = np.max([bounds(o.data)[1] for o in src.values()], axis=0)
 # the body (bumper to bumper) sets the scale; mirrors do not count for the centre line, the tyres do
@@ -898,7 +902,7 @@ def build_splitter(bumper, res):
     bm.to_mesh(o.data)
     bm.free()
     smooth_by_angle(o.data, 35)
-    set_mat(o, 'gloss_black')
+    set_mat(o, 'splitter_black')
     return o
 
 
@@ -907,7 +911,7 @@ PLATE_W, PLATE_H = 0.560, 0.158       # plate plus its frame (the plate itself i
 
 def build_plate(name, surfaces, z, facing):
     """A framed plate standing 12 mm off the body at height z, facing +Y (front) or -Y (rear), leaning with the
-    panel behind it. One textured face (the game draws the DARB plate onto it) on a thin black backing."""
+    panel behind it. One textured face (the game draws the plate onto it) on a thin black backing."""
     bvh = [BVHTree.FromPolygons([tuple(v.co) for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]) for o in surfaces]
 
     def hit(zz):
@@ -948,6 +952,26 @@ def build_plate(name, surfaces, z, facing):
     bm.free()
     set_mat(box, 'satin_black')
     return join([face, box], name)
+
+
+def build_rs_badge(slats):
+    """The model designation plaque on the grille (the photo shows one on the right as you look at the car; the
+    model has none). A 100 x 32 mm face just proud of the slats; the game draws the letters."""
+    a = np.concatenate([coords(o.data) for o in slats])
+    x = float(a[:, 0].min()) * 0.62                     # the car's left = right-hand side seen from the front
+    z = float(a[:, 2].min()) + 0.3 * float(a[:, 2].max() - a[:, 2].min())
+    near = a[(np.abs(a[:, 0] - x) < 0.07) & (np.abs(a[:, 2] - z) < 0.03)]
+    y = float(near[:, 1].max()) + 0.004
+    lo_, hi_ = a[(np.abs(a[:, 0] - x) < 0.07) & (a[:, 2] < z - 0.02)], a[(np.abs(a[:, 0] - x) < 0.07) & (a[:, 2] > z + 0.02)]
+    lean = (float(hi_[:, 1].max()) - float(lo_[:, 1].max())) / max(1e-3, float(hi_[:, 2].mean()) - float(lo_[:, 2].mean())) if len(lo_) and len(hi_) else 0
+    up = Vector((0, lean, 1)).normalized()
+    n = Vector((0, up.z, -up.y))
+    r = up.cross(n)
+    c = Vector((x, y, z))
+    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    o = mesh_from('badge_rs', [c + r * (sx * 0.05) + up * (sy * 0.016) for sx, sy in corners], [(0, 1, 2, 3)], [((sx + 1) / 2, (sy + 1) / 2) for sx, sy in corners])
+    set_mat(o, 'badge_rs')
+    return o
 
 
 def steering_pivot(o):
@@ -1004,6 +1028,7 @@ def assemble(lod):
         glass = cut_sunroof(roof)
         parts['roof'] = [roof]
         parts['sunroof_glass'] = [glass]
+        parts['badge_rs'] = [build_rs_badge([o for o in parts['grille'] if o.name.startswith('slats:')])]
         parts['splitter'] = [build_splitter(join(parts['bumper_front'], 'bumper_front:tmp'), 41)]
         parts['bumper_front'] = [bpy.data.objects['bumper_front:tmp']]
     else:
@@ -1014,13 +1039,20 @@ def assemble(lod):
         if lod == 1:
             parts['splitter'] = [build_splitter(join(parts['bumper_front'], 'bumper_front:tmp'), 13)]
             parts['bumper_front'] = [bpy.data.objects['bumper_front:tmp']]
+    if lod == 0:
+        # the model has no roof lining: from the driver's seat the underside of the roof panel would show as carbon.
+        # A copy of the (already cut) roof panel, dropped 2 cm, is the headliner.
+        liner = dup(parts['roof'][0], 'headliner')
+        liner.data.transform(Matrix.Translation((0, 0, -0.02)))
+        set_mat(liner, 'interior')
+        parts['cabin'].append(liner)
     for p in ('hood', 'roof'):
         for o in parts[p]:
             carbon_uv(o)
     # plates: front between the grille and the lower intake, rear in the tailgate recess
     g0 = bounds(src['gum00'].data)[0][2]
     l1 = bounds(src['body12'].data)[1][2]
-    parts['plate_front'] = [build_plate('plate_front', parts['bumper_front'], (g0 + l1) / 2 - 0.03, 1)]
+    parts['plate_front'] = [build_plate('plate_front', parts['bumper_front'], (g0 + l1) / 2 - 0.05, 1)]
     b10 = bounds(src['body10'].data)
     parts['plate_rear'] = [build_plate('plate_rear', parts['boot'], float(b10[0][2] + b10[1][2]) / 2 - 0.02, -1)]
 
@@ -1033,16 +1065,16 @@ def assemble(lod):
                 continue
             o = join(objs, part)
             counts[part] = tri_count(o.data)
-            parent_to(o, body)
+            parent_to(o, body, Matrix.Identity(4))      # the body node carries the lowering
         sw = join(parts['steering_wheel'], 'steering_wheel_mesh')
         c, axis = steering_pivot(sw)
         piv = empty('steering_wheel', body, c, Vector((0, 0, 1)).rotation_difference(axis))
         counts['steering_wheel'] = tri_count(sw.data)
-        parent_to(sw, piv)
+        parent_to(sw, piv, Matrix.Translation(c) @ Vector((0, 0, 1)).rotation_difference(axis).to_matrix().to_4x4())
     else:
         o = join([x for objs in parts.values() for x in objs], 'body_mesh')
         counts['body'] = tri_count(o.data)
-        parent_to(o, body)
+        parent_to(o, body, Matrix.Identity(4))
     for k in range(4):
         piv = empty(WHEEL_NAMES[k], root, tyres[k]['hub'])
         s, b = build_wheel(k, lod)
