@@ -47,27 +47,34 @@ it has no crouch, aim, rifle or reload clips. The character is now animated by t
   "All 3d models, blend files, rigs, animations — CC0 1.0 Universal. By marking the work with a CC0 public domain
   dedication, the creator is giving up their copyright and allowing reusers to distribute, remix, adapt, and build
   upon the material in any medium or format, even for commercial purposes."
-- Stride lengths come from the root-motion versions of the same clips in Quaternius' Universal Animation Library
-  (CC0, https://quaternius.com/packs/universalanimationlibrary.html): walk 1.3 m, jog 5.0 m, sprint 5.5 m, crouch 1.5 m
-  per loop, then corrected for this character's leg proportions.
 - The 16 source clips used are in `tools/anim-src/mesh2motion/`. `scripts/bake-anims.mjs` retargets them onto this
-  character's skeleton and writes `public/models/shooter-anims.bin`; `src/entities/danm.ts` loads that file.
+  character's skeleton and writes `public/models/shooter-anims.bin` (the clips the game plays) and
+  `public/models/shooter-anims-raw.bin` (the plain retarget, shown in `/lab` next to the source animation);
+  `src/entities/danm.ts` loads them.
+- The walk, jog, sprint, crouch-walk and rifle walk / run loops are not played as they come: the pack's jog hangs in
+  the air for 63% of its cycle and lifts the body 24 cm a step, and its walk is a 0.7 m/s stroll with a high heel kick.
+  The bake script rebuilds each gait for the speed the game moves at (cadence, time on the ground, airborne lift, stride
+  length, hip travel, arm swing); what it changes and why is described at the top of that script, and `/lab` shows the
+  source, the plain retarget and the game clip side by side.
 
 | Clip in the game | Source file | Used for |
 | --- | --- | --- |
-| `idle`, `walk`, `run`, `sprint` | `idle-a`, `walk`, `jog`, `sprint` | Unarmed standing and locomotion; legs in every armed state |
+| `idle`, `walk`, `sprint` | `idle-a`, `walk`, `sprint` | Unarmed standing, walking (1.5 m/s) and sprinting (7.4 m/s); sprint legs when armed |
+| `jog`, `run` | `jog` (built twice: for 2.8 m/s and for 5 m/s) | Unarmed jogging and running, and the legs under the rifle torso above 3 m/s |
 | `crouchIdle`, `crouchWalk` | `crouch-idle`, `crouch-walk` | Crouch and crouch-walk (replaces the hand-made crouch pose) |
 | `air`, `fall` | `jump-air`, `freefall` | Jumping / falling, and the drop at the start of a match |
-| `rifleIdle`, `rifleWalk`, `rifleRun` | `rifle-idle`, `rifle-walk`, `rifle-run` | Upper body while carrying a weapon |
+| `rifleIdle`, `rifleWalk`, `rifleRun` | `rifle-idle`, `rifle-walk`, `rifle-run` | Whole body while carrying a weapon: standing, walking (1.5 m/s), moving while aiming (2.6 m/s); upper body at higher speeds |
 | `rifleFire` (first frame) | `rifle-fire` | Shouldered aiming pose |
 | `rifleReload` | `rifle-reload` | Reload (the left hand's magazine change is done with IK on the weapon model) |
 | `swim`, `tread` | `swim-fwd`, `swim-idle` | Swimming |
 | `drive` | `driving` | Seated in the Toyota |
 
-Not available as CC0 anywhere I could find, and therefore done in code: run-speed strafing and back-pedalling (the
-legs run along the direction of travel, or step backwards, while the torso turns to the aim), aim-up / aim-down poses
-(the spine pitches and the barrel is lined up with the camera), and crouching with a rifle (crouch legs under the
-rifle upper body).
+Not available as CC0 anywhere I could find, and therefore done in code: a rifle-carrying run at 5 m/s and above (the
+run / sprint legs are used under the rifle torso), run-speed strafing and back-pedalling (the legs run along the
+direction of travel, or step backwards, while the torso turns to the aim), aim-up / aim-down poses (the spine pitches
+and the barrel is lined up with the camera), and crouching with a rifle (crouch legs under the rifle upper body).
+The same pack also has `walk-relaxed`, `walk-backwards`, `strafe-left/right`, `consume` and `pick-up` clips; the relaxed
+walk was tried for pass 4 and rejected (it glides with both knees bent and has no heel lift).
 
 ## Textures — ambientCG (CC0 1.0 Universal, public domain)
 

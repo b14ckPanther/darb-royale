@@ -62,7 +62,7 @@ const rows = await page.evaluate(async (weapon) => {
 }, weapon);
 await browser.close();
 let failed = 0;
-const reached = { jump: (r) => r.sawAir, reload: (r) => r.sawReload, crouch: (r) => r.sawCrouch, 'crouch-walk': (r) => r.sawCrouch && r.speed > 1, run: (r) => r.speed > 4, sprint: (r) => r.speed > 6.5, walk: (r) => r.speed > 2 && r.speed < 3.2, 'aim-walk': (r) => r.speed > 2 };
+const reached = { jump: (r) => r.sawAir, reload: (r) => r.sawReload, crouch: (r) => r.sawCrouch, 'crouch-walk': (r) => r.sawCrouch && r.speed > 1, run: (r) => r.speed > 4, sprint: (r) => r.speed > 6.5, walk: (r) => r.speed > 1.2 && r.speed < 1.9 /* the lab's walk is a walking pace, 1.5 m/s */, 'aim-walk': (r) => r.speed > 2 };
 for (const r of rows) {
   const problems = [];
   if (r.parent !== 'HandR') problems.push(`weapon parent is ${r.parent}, not the right-hand bone`);

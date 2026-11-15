@@ -280,3 +280,69 @@ One commit per problem. Verification by frame sequences, not stills; `/lab` page
 All five done and committed one by one. `npm test` = 16 tests, all green. Lab: http://127.0.0.1:5188/lab
 Open / not done: see the final report (no CC0 run-speed strafe or aim-offset clips exist; wheels are small because the
 model's are; replay does not spin the wheels; nothing in this pass was judged by a person yet).
+
+## Pass 4 (started 2026-11-14 evening) — A: human walk and run, B: backpacks and healing items
+
+Owner's rules for this pass: no questions; verify motion from frame sequences; servers and long commands in the
+background; commit after each part; end with the /lab address, what was wrong, before/after numbers, what is not fixed.
+
+### A. Walking and running — REBUILT (bake + runtime)
+What was wrong (measured with `node tests/gait-measure.mjs before --no-check`, strips `artifacts/strips/gait-before-*`):
+- "Walk" (2.6 m/s, lab button / half stick / aiming): head bob 14.5 cm, 1.75 m steps at 89 steps/min, both feet off the
+  floor 76% of the time. Cause: the pack's walk clip is a 0.7 m/s stroll, so at 2.6 m/s the legs were a 45/55 MIX of
+  that stroll and the jog. Run (5 m/s): head bob 24 cm, 2.63 m steps at 114/min, airborne 83%. Cause: the source jog
+  itself (`jog.glb`): 0.58 s per step, feet on the floor 18% of the cycle each, hips travel 24 cm. Sprint 13.5 cm.
+- Retarget faults found by the frame-by-frame comparison (`node tests/retarget-compare.mjs --old=./artifacts/lab/old-anims.bin`
+  after `git show 8f1694d:public/models/shooter-anims.bin > artifacts/lab/old-anims.bin`): hip translation used the
+  pelvis bone's origin scaled by the ratio of the origins' heights (1.075); the two rigs put that origin in different
+  places, the leg-length ratio is 1.010. Up-down hip travel came out 4-6% too big, side-to-side 13%. Feet were never
+  placed (rotations only): ankles up to 6 cm off the source position, knees up to 17 degrees. Elbows and upper arms
+  matched the source (within 1.6 degrees); the jogging look of the walk's arms was the jog clip in the mix.
+- Movement snapped: full speed in 0.07-0.15 s, stop in 0.08-0.2 s (accel 52 / decel 44 m/s^2).
+
+What exists now:
+- `scripts/bake-anims.mjs` (rewritten). Retarget: hip JOINT midpoint scaled by leg length; ankles placed by leg IK
+  (height from the sole's clearance so planted is planted on our flatter foot). Gait shaping per clip (table `CLIPS`):
+  re-timed to a human cadence, in-cycle re-timing so each foot is down a human share of the cycle (`stance`), airborne
+  lift scaled by (flight time ratio)^2, hip travel limited (`bob`), walk hips vault over the planted leg (`vault`),
+  swing-foot carry / toe tilt / elbow bend / arm swing / spine rocking scales. Planting: through each stance the
+  CARRYING POINT of the sole (heel on landing, ball once the heel lifts) is made stationary on a floor moving at the
+  clip's speed (zero slide by construction); the swing's fore-aft path is then re-solved for least acceleration with
+  the stance frames fixed (`swingStiff`), which took the sharpest ankle turn from 8.7 to 3.8 cm/frame^2 (run).
+  Writes `shooter-anims.bin` (game) and `shooter-anims-raw.bin` (plain, for the lab). `--report` prints source and
+  result measurements; `artifacts/gait/bake-report.json`.
+- Gaits (`CharacterRig.legMix`): exactly ONE gait clip on the legs at a steady speed, switched with hysteresis and only
+  at a touch-down, cross-faded over ~0.25 s. Unarmed: walk < 2.1 m/s < jog < 3.9 < run < 6.4 < sprint. Armed:
+  rifleWalk < 2.1 < rifleRun < 3.4 < the run / sprint legs under the rifle torso. Clips are built for 1.5 / 2.8 / 5.0 /
+  7.4 m/s (rifle 1.5 / 2.6); in between, cadence and stride length both follow the speed (`strideWarp`).
+  `plantFeet` holds the carrying point of a planted foot on its world spot with `solveLegInPlace` (ik.ts): taken hold
+  of with limited acceleration (`PLANT_GRIP`), let go like a damped spring that keeps its speed (`PLANT_RELEASE`).
+- `MOVE.walk` stays 2.6 m/s (aim-and-move = rifle jog). A walking pace (1.5 m/s) is the lab's Walk button / a third of
+  the stick. `MOVE.accelGround` 52 -> 26, `decelGround` 44 -> 30.
+- Lab: "Compare with the source animation" (`src/lab/compare.ts`): source skeleton, plain retarget, game clip, same
+  moment, overlay, per-frame measurements; `lab.setCompare(clip, otherClipFileUrl?)`, `lab.compare.report()`.
+- Tests: `tests/gait-measure.mjs <label>` (in `npm test`; head bob, stride, cadence, slide, airborne, arms, start/stop,
+  with limits), `tests/animation-test.mjs` (24 cases incl. in-between speeds; planted = lower of heel and ball within
+  1 cm of the floor, slide measured at that point; `--trace` prints the frames around the sharpest change),
+  `tests/retarget-compare.mjs`.
+- After (same measure): walk 1.5 m/s head bob 3.9 cm, 0.69 m steps, 131/min, airborne 0%, slide 0.1 cm; run 5 m/s 6.5 cm,
+  1.75 m, 171/min, airborne 33% (sole lift 6 cm), slide 0.1 cm; sprint 7.4 cm, 2.04 m, 218/min. Start 0.20 s, stop
+  0.18 s from a run.
+
+Findings worth remembering:
+- The pack's `walk-relaxed` looks better on paper (1.6 cm bob, straight knees) but glides with both knees bent and never
+  lifts the heel; with the hips raised it squats at mid-stance. Rejected; `walk` shaped instead.
+- What is planted is the part of the sole that carries the foot (heel, then ball), not the ankle: with the ankle held,
+  the toe slid ~7 cm back at every heel-off; with only the ball held, the heel slid on a heel-first landing.
+- A warp or scale that depends on a blend weight must fade with that weight, or it pops when the weight snaps to 0.
+- Never mix gait clips by speed: joint angles average, feet do not. The mixed foot slides and dips under the floor,
+  even for two builds of the same source. Switch gaits (hysteresis, at a touch-down) and warp one clip to the speed.
+- Relaxing a swing path towards its running average undoes the reach-and-sweep before touch-down (the corner moves
+  INTO the landing frame). Re-solving it (min acceleration, stance fixed) is what works.
+- At lock and at release the foot must keep its velocity; stopping it dead or dropping the hold shows as a 12-15 cm
+  one-frame kink whenever the clip does not suit the speed (every change of gait).
+- three's mixer + 24 fps keys played 2x faster = visible one-frame corners in fast feet; smooth the swing targets.
+- The lab comparison must interpolate the loop's dropped closing frame, or the source lags a frame at the wrap.
+- Strict "ankle and toe within 3 cm of lowest" finds no planted frames for a forefoot runner; use the toe joint.
+- Not done: turning in place still slides the feet round (no turn clips used); stop does not finish the step, the legs
+  blend to the idle pose over ~0.25 s; no CC0 rifle run at 5 m/s (rifle torso on run legs).

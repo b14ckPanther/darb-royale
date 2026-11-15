@@ -76,6 +76,39 @@ export function solveTwoBone(upper: THREE.Object3D, lower: THREE.Object3D, end: 
   upper.updateMatrixWorld(true);
 }
 
+/**
+ * Two-bone IK for a leg that already has a good pose (from a clip): bends the knee to the length that is needed and
+ * swings the thigh so that `end` lands on `target`, changing nothing else - the knee keeps pointing where the clip
+ * pointed it, so no pole direction is needed. World matrices of the chain must be current on entry and are
+ * refreshed on exit. Returns how far short of the target the leg is when the target is out of reach (else 0).
+ */
+export function solveLegInPlace(upper: THREE.Object3D, lower: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3): number {
+  _a.setFromMatrixPosition(upper.matrixWorld);
+  _b.setFromMatrixPosition(lower.matrixWorld);
+  _c.setFromMatrixPosition(end.matrixWorld);
+  const lab = _a.distanceTo(_b), lbc = _b.distanceTo(_c);
+  const dist = _a.distanceTo(target), reach = (lab + lbc) * 0.9995;
+  const want = Math.min(Math.max(dist, Math.abs(lab - lbc) + 1e-3), reach);
+  _ba.subVectors(_a, _b).normalize();
+  _bc.subVectors(_c, _b).normalize();
+  const cur = acosC(_ba.dot(_bc));
+  const need = acosC((lab * lab + lbc * lbc - want * want) / (2 * lab * lbc));
+  _axis0.crossVectors(_ba, _bc);
+  if (_axis0.lengthSq() < 1e-8) {
+    // dead straight: fold the shin back about the thigh's own sideways axis
+    upper.getWorldQuaternion(_aq);
+    _axis0.set(-1, 0, 0).applyQuaternion(_aq);
+  }
+  rotateWorld(lower, _r0.setFromAxisAngle(_axis0.normalize(), need - cur));
+  lower.updateMatrixWorld(true);
+  _c.setFromMatrixPosition(end.matrixWorld);
+  _ac.subVectors(_c, _a).normalize();
+  _at.subVectors(target, _a).normalize();
+  rotateWorld(upper, _r1.setFromUnitVectors(_ac, _at));
+  upper.updateMatrixWorld(true);
+  return Math.max(0, dist - reach);
+}
+
 /** Apply a world-space rotation delta to a bone (pre-multiplies in world space). */
 export function rotateWorld(bone: THREE.Object3D, worldDelta: THREE.Quaternion) {
   if (bone.parent) {
