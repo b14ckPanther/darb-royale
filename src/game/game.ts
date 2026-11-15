@@ -357,8 +357,9 @@ export class Game {
       veh?.sync(alpha, dt);
       const driving = !!p.vehicle && !!veh;
       this.cam.update(dt, driving ? {
-        pos: this.cam.firstPerson ? p.renderPos : veh!.root.position, crouched: false, speed: 0, grounded: true,
-        sprinting: Math.abs(veh!.speed) > 16, swimming: false, collider: null, eye: veh!.eyeHeight, pivot: 1.55,
+        // first person: the driver's eyes as the model's seat has them; third person: boom from above the roof line
+        pos: this.cam.firstPerson ? veh!.eyeWorld(_eye) : veh!.root.position, crouched: false, speed: 0, grounded: true,
+        sprinting: Math.abs(veh!.speed) > 16, swimming: false, collider: null, eye: 0, pivot: 1.55,
       } : {
         pos: p.renderPos, crouched: p.motor.crouched, speed: p.motor.horizontalSpeed(), grounded: p.motor.grounded,
         sprinting: p.sprinting, swimming: p.motor.swimming, collider: p.motor.collider,

@@ -4,7 +4,7 @@ import { counter, shelf, lockers, wallLamp, plant } from '../furnish';
 import { screen, plaque, poster, logoPlate, accentStrip, accentLight, paintMat, nameSign } from '../brand';
 
 /**
- * YellowShifts — the fuel station. A yellow canopy over two pump islands (the Toyota is parked between them),
+ * YellowShifts — the fuel station. A yellow canopy over two pump islands (the car is parked between them),
  * with the station shop behind it: the counter with the NFC clock-in tag, the schedule on the wall and the
  * staff room holding the shift locker.
  */
@@ -49,7 +49,7 @@ export const build: Builder = (k, _lot, _index, p) => {
     k.box('glow_gold', 0.54, 1.1, 0.54, x, 1.1, z, { material: Y });
     k.box('glow_gold', 0.56, 0.12, 0.56, x, 1.72, z, { material: C });
   }
-  // pump islands with two pumps each; the lane between them (z = 11.5) is where the Toyota parks
+  // pump islands with two pumps each; the lane between them (z = 11.5) is where the car parks
   for (const z of [7.6, 15.4]) {
     k.box('concrete', 16.2, 0.16, 1.5, 0, 0.08, z);
     accentStrip(k, yellow, 16.2, 0.03, 0.02, 0, 0.1, z - 0.752, 0, 1.6);

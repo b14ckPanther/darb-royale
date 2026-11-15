@@ -9,9 +9,6 @@ Only model files were copied. No code from that project was copied or reused.
 | File in this repo | Copied from | Used for |
 | --- | --- | --- |
 | `public/models/character.glb` | `owner.glb` | Player character (and the body under the bots' armor) |
-| `public/models/toyota-high.glb` | `corolla-high.glb` | The drivable Toyota |
-| `public/models/toyota-low.glb` | `corolla-low.glb` | The same car at lower detail, shown when it is more than about 40 m away |
-| `public/models/toyota-interior.glb` | `corolla-interior.glb` | Copied, currently unused |
 
 ## Your car — 2014 Skoda Octavia RS
 
@@ -86,7 +83,7 @@ it has no crouch, aim, rifle or reload clips. The character is now animated by t
 | `rifleFire` (first frame) | `rifle-fire` | Shouldered aiming pose |
 | `rifleReload` | `rifle-reload` | Reload (the left hand's magazine change is done with IK on the weapon model) |
 | `swim`, `tread` | `swim-fwd`, `swim-idle` | Swimming |
-| `drive` | `driving` | Seated in the Toyota |
+| `drive` | `driving` | Seated in the Octavia RS |
 
 Not available as CC0 anywhere I could find, and therefore done in code: a rifle-carrying run at 5 m/s and above (the
 run / sprint legs are used under the rifle torso), run-speed strafing and back-pedalling (the legs run along the

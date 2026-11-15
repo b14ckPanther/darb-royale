@@ -39,6 +39,8 @@ export class CarLook {
   private envShare = new Map<THREE.MeshStandardMaterial, number>();
   private glass: { m: THREE.MeshStandardMaterial; out: number; inside: number }[] = [];
   state: CarLightState = { mode: 'parked', brake: false, reverse: false };
+  /** What the plates read. */
+  readonly plateText = PLATE_TEXT;
 
   constructor() {
     const tl = new THREE.TextureLoader();
@@ -50,14 +52,13 @@ export class CarLook {
       t.anisotropy = 8;
     }
     carbonColor.colorSpace = THREE.SRGBColorSpace;
-    const flakes = flakeNormal();
 
     const std = (name: string, p: THREE.MeshStandardMaterialParameters) => (this.mats[name] = Object.assign(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...p }), { name }));
     const phys = (name: string, p: THREE.MeshPhysicalMaterialParameters) => (this.mats[name] = Object.assign(new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, ...p }), { name }));
 
-    // Body: deep metallic blue. The flake normal map roughens only the colour coat; the clearcoat over it stays
-    // smooth, which is what makes metallic paint look deep rather than plastic.
-    phys('paint', { color: 0x0a2890, metalness: 0.66, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.045, normalMap: flakes, normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.35 });
+    // Body: deep metallic blue: a metallic colour coat (soft highlights) under a smooth clearcoat (sharp ones), which
+    // is what makes metallic paint look deep rather than plastic.
+    phys('paint', { color: 0x0a2890, metalness: 0.66, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.045, envMapIntensity: 1.35 });
     // Hood and roof: carbon fibre, satin (a soft clearcoat, no mirror shine)
     phys('carbon', { map: carbonColor, color: 0x9a9da3, normalMap: carbonNormal, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0.25, roughness: 0.46, clearcoat: 0.4, clearcoatRoughness: 0.42, envMapIntensity: 0.9 });
     phys('gloss_black', { color: 0x040405, metalness: 0, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.85 });
@@ -176,28 +177,6 @@ export class CarLook {
   }
 }
 
-/** Fine random bumps for the paint's colour coat: metallic flake. */
-function flakeNormal(): THREE.Texture {
-  const N = 128;
-  const data = new Uint8Array(N * N * 4);
-  let s = 12345;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < N * N; i++) {
-    const a = rnd() * Math.PI * 2, r = rnd();
-    data[i * 4] = 128 + Math.cos(a) * r * 110;
-    data[i * 4 + 1] = 128 + Math.sin(a) * r * 110;
-    data[i * 4 + 2] = 255;
-    data[i * 4 + 3] = 255;
-  }
-  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  return t;
-}
-
 /**
  * The number plate, as on the photo: a yellow plate with heavy black digits and a blue band with "IL" at its left
  * end, in a black frame with a line of small white text along the bottom. It carries the owner's own registration,
@@ -241,13 +220,13 @@ export function plateTexture(text = PLATE_TEXT): THREE.CanvasTexture {
   // "IL" in the band
   g.strokeStyle = '#ffffff';
   drawText(g, 'IL', px + bw / 2, py + ph - 30 * mm, 20 * mm, 3.6 * mm, 5 * mm);
-  // the digits: 78 mm tall, bold even strokes, sized to fill the yellow field
+  // the digits, as on the real plate: tall and condensed (80 x 43 mm of ink each), bold even strokes, 9 mm apart
   g.strokeStyle = '#0b0b0b';
   const field = pw - bw - 26 * mm;
-  const hgt = 78 * mm, gap = 10.5 * mm;
-  const natural = textWidth(text, hgt, gap);
+  const hgt = 67 * mm, gap = 22 * mm, aspect = 0.45;
+  const natural = textWidth(text, hgt, gap, aspect);
   const k = Math.min(1, field / natural);
-  drawText(g, text, px + bw + (pw - bw) / 2, py + ph / 2 - (hgt * k) / 2, hgt * k, 14.5 * mm * k, gap * k);
+  drawText(g, text, px + bw + (pw - bw) / 2, py + ph / 2 - (hgt * k) / 2, hgt * k, 13 * mm * k, gap * k, aspect);
   // frame line under the plate
   g.fillStyle = '#e9e9e9';
   g.font = `600 ${11.5 * mm}px "Helvetica Neue", Arial, sans-serif`;
@@ -285,7 +264,7 @@ export function badgeTexture(): THREE.CanvasTexture {
   return t;
 }
 
-/** Stroke glyphs in a box `h` tall and (mostly) 0.6 h wide: the digits, a separator, and the few letters used. */
+/** Stroke glyphs in a box `h` tall and `aspect` x h wide: the digits, a separator, and the few letters used. */
 const TAU = Math.PI * 2;
 const GLYPHS: Record<string, (g: CanvasRenderingContext2D, w: number, h: number) => void> = {
   '0': (g, w, h) => { g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, TAU); },
@@ -314,16 +293,16 @@ const GLYPHS: Record<string, (g: CanvasRenderingContext2D, w: number, h: number)
   S: (g, w, h) => { g.moveTo(w, h * 0.16); g.bezierCurveTo(w * 0.8, -h * 0.06, 0, -h * 0.06, 0, h * 0.26); g.bezierCurveTo(0, h * 0.56, w, h * 0.42, w, h * 0.74); g.bezierCurveTo(w, h * 1.06, w * 0.15, h * 1.06, 0, h * 0.84); },
 };
 
-const glyphWidth = (ch: string, h: number) => (ch === 'I' ? h * 0.12 : ch === '-' ? h * 0.17 : ch === '1' ? h * 0.42 : ch === 'L' ? h * 0.5 : h * 0.6);
-const textWidth = (text: string, h: number, gap: number) => [...text].reduce((s, ch) => s + glyphWidth(ch, h), 0) + gap * (text.length - 1);
+const glyphWidth = (ch: string, h: number, aspect: number) => (ch === 'I' ? h * 0.12 : ch === '-' ? h * 0.17 : ch === '1' ? h * aspect * 0.7 : ch === 'L' ? h * aspect * 0.85 : h * aspect);
+const textWidth = (text: string, h: number, gap: number, aspect: number) => [...text].reduce((s, ch) => s + glyphWidth(ch, h, aspect), 0) + gap * (text.length - 1);
 
-function drawText(g: CanvasRenderingContext2D, text: string, cx: number, top: number, h: number, stroke: number, gap: number) {
-  let x = cx - textWidth(text, h, gap) / 2;
+function drawText(g: CanvasRenderingContext2D, text: string, cx: number, top: number, h: number, stroke: number, gap: number, aspect = 0.6) {
+  let x = cx - textWidth(text, h, gap, aspect) / 2;
   g.lineWidth = stroke;
   g.lineJoin = 'round';
   g.lineCap = 'butt';
   for (const ch of text) {
-    const w = glyphWidth(ch, h);
+    const w = glyphWidth(ch, h, aspect);
     g.save();
     g.translate(x, top);
     g.beginPath();

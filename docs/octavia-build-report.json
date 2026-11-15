@@ -25,7 +25,7 @@
  "lods": [
   {
    "lod": 0,
-   "triangles": 91534,
+   "triangles": 91486,
    "parts": {
     "badge_front": 620,
     "badge_rear": 1419,
@@ -65,12 +65,13 @@
     "windows": 1850,
     "wipers": 398
    },
+   "colliderTriangles": 0,
    "bytes": 1337328,
    "primitives": 112
   },
   {
    "lod": 1,
-   "triangles": 20864,
+   "triangles": 20860,
    "parts": {
     "body": 15204,
     "wheel_fl": 1416,
@@ -78,12 +79,13 @@
     "wheel_rl": 1415,
     "wheel_rr": 1414
    },
+   "colliderTriangles": 0,
    "bytes": 382068,
    "primitives": 44
   },
   {
    "lod": 2,
-   "triangles": 3712,
+   "triangles": 3708,
    "parts": {
     "body": 2818,
     "wheel_fl": 224,
@@ -91,8 +93,9 @@
     "wheel_rl": 224,
     "wheel_rr": 223
    },
+   "colliderTriangles": 220,
    "bytes": 128040,
-   "primitives": 29
+   "primitives": 27
   }
  ],
  "parts": [
