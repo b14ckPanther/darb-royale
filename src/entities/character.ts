@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadAnimSet, type AnimSet, type ClipMeta } from './danm';
-import { solveTwoBone, rotateWorld, setWorldQuaternion } from './ik';
+import { solveTwoBone, solveLegInPlace, rotateWorld, setWorldQuaternion } from './ik';
 import { clamp, damp, dampAngle, angleDelta, lerp, smoothstep } from '../core/math';
 
 export interface CharacterAssets {
@@ -102,7 +102,13 @@ const PALM_R = new THREE.Vector3(0.03, -0.0937, 0.0207);
 const PALM_L = new THREE.Vector3(-0.03, -0.0937, 0.0207);
 
 /** Clips that follow the gait cycle (their time comes from the shared stride phase, so feet stay in step). */
-const GAIT = new Set(['walk', 'run', 'sprint', 'crouchWalk', 'rifleWalk', 'rifleRun']);
+const GAIT = new Set(['walk', 'jog', 'run', 'sprint', 'crouchWalk', 'rifleWalk', 'rifleRun']);
+/** Furthest a planted foot may be held away from where the clip has it (metres) before it is let go. */
+const MAX_PLANT_PULL = 0.22;
+/** How hard the floor takes hold of a foot that is put down while still moving over it (m/s^2). */
+const PLANT_GRIP = 150;
+/** How fast a hold runs out after the foot lifts (1/s). */
+const PLANT_RELEASE = 16;
 /** Upper-body clips placed by hand each frame instead of by the cross-fader. */
 const AIM_POSE = 'rifleFire', RELOAD = 'rifleReload';
 
@@ -119,8 +125,11 @@ interface Player {
 
 /**
  * Animated character. Legs and torso are driven by the retargeted CC0 shooter set:
- *   - legs: a stride-matched blend (idle / walk / jog / sprint, crouch idle / crouch-walk) whose cycle rate is derived
- *     from the actual ground speed, so the feet do not slide;
+ *   - legs: one gait clip chosen by ground speed (see legMix). Unarmed: walk (built for 1.5 m/s) - jog (2.8) - run
+ *     (5.0) - sprint (7.4). Armed: rifle walk (1.5) - rifle jog (2.6, the aim-and-move speed) - then the run / sprint
+ *     legs under the rifle torso (no CC0 rifle clip runs that fast). Every clip is built for its speed
+ *     (scripts/bake-anims.mjs); at other speeds cadence and stride length are both adjusted so that one stride covers
+ *     exactly the ground travelled, and a planted foot is held on its spot in the world with leg IK until it lifts;
  *   - torso and arms: the same clips when unarmed, the rifle set (idle / walk / run / shouldered / reload) when armed;
  *   - on top: the spine turns and pitches the upper body towards the camera's aim, the weapon (a child of the right
  *     hand) is lined up with the aim, and the left hand is held on the weapon with IK.
@@ -153,6 +162,17 @@ export class CharacterRig {
   gaitPhase = 0;
   /** Seconds per stride cycle chosen for the current speed (diagnostics). */
   gaitPeriod = 1;
+  /** Scale on the feet's fore-aft reach this frame: with the cadence it makes the stride cover the ground travelled. */
+  strideWarp = 1;
+  /** Which gait the legs are in (switched with hysteresis, see legMix). */
+  private gear = { jog: false, run: false, sprint: false, free: false };
+  /** Share of the legs' pose that comes from gait clips (the rest is an idle). */
+  private gaitShare = 0;
+  /** Foot planting: the world spot of the sole point that carries each planted foot, that point (foot space), and how far the ankle is held from where the clip has it. */
+  private readonly feet = (['L', 'R'] as const).map((key) => ({ key, thigh: `Thigh${key}` as BoneName, shin: `Shin${key}` as BoneName, foot: `Foot${key}` as BoneName, toe: (key === 'L' ? 'LeftToeBase' : 'RightToeBase') as BoneName, lock: new THREE.Vector3(), point: new THREE.Vector3(), off: new THREE.Vector3(), vel: new THREE.Vector3(), locked: false }));
+  private readonly lastRoot = new THREE.Vector3();
+  /** Diagnostics: is each foot planted this frame, and the largest pull applied (metres). */
+  readonly plant = { L: false, R: false, pull: 0 };
   private legYaw = 0;
   private backward = false;
   private aimAmt = 0;
@@ -162,6 +182,7 @@ export class CharacterRig {
   private headScale = 1;
   private prevGrounded = true;
   private fresh = true;
+  private fresh2 = true;
   /** Set when a foot plants; consumed by gameplay for footstep audio. */
   footstep = false;
   hold: HoldSpec | null = null;
@@ -175,7 +196,8 @@ export class CharacterRig {
   lodFar = false;
   private grip: { mountQ: THREE.Quaternion; leftQ: THREE.Quaternion };
 
-  constructor(assets: CharacterAssets) {
+  /** `partial`: accept a clip file that lacks some clips (the lab plays older clip files with playClip only). */
+  constructor(assets: CharacterAssets, partial = false) {
     this.model = SkeletonUtils.clone(assets.scene);
     this.root.add(this.model);
     this.model.traverse((o) => {
@@ -204,8 +226,8 @@ export class CharacterRig {
       this.players.set(name, p);
       this.list.push(p);
     }
-    for (const need of ['idle', 'walk', 'run', 'sprint', 'crouchIdle', 'crouchWalk', 'air', 'fall', 'swim', 'tread', 'drive', 'rifleIdle', 'rifleWalk', 'rifleRun', AIM_POSE, RELOAD]) {
-      if (!this.players.has(need)) throw new Error(`animation set is missing the "${need}" clip`);
+    for (const need of ['idle', 'walk', 'jog', 'run', 'sprint', 'crouchIdle', 'crouchWalk', 'air', 'fall', 'swim', 'tread', 'drive', 'rifleIdle', 'rifleWalk', 'rifleRun', AIM_POSE, RELOAD]) {
+      if (!this.players.has(need) && !partial) throw new Error(`animation set is missing the "${need}" clip`);
     }
     this.armRestL.copy(this.bones.ArmL.position);
     this.armRestR.copy(this.bones.ArmR.position);
@@ -349,26 +371,124 @@ export class CharacterRig {
   }
 
   /**
-   * Stride-matched forward gait for speed `v`: which two clips to blend, how much, and how long one stride cycle
-   * must take so that (blended stride length) / (cycle time) equals the ground speed.
+   * Which gait clip carries the legs at ground speed `v` (weight `amount`).
+   * Mixing two gait clips by speed does not work: joint angles average, feet do not - the mixed foot slides, and it
+   * dips under the floor or hovers over it. So a body changes gait the way a person does: it switches. At a steady
+   * speed exactly one clip is on the legs, time-scaled and stride-scaled to that speed (see `strideWarp`); the switch
+   * points have hysteresis, a switch waits for a foot to come down (every gait clip starts at the left foot's
+   * touch-down and has the right foot's half a cycle later, so there the two are doing the same thing), and the
+   * weights then cross-fade over a quarter of a second.
+   *   unarmed: walk < 2.1 m/s < jog < 3.9 < run < 6.4 < sprint
+   *   armed:   rifle walk < 2.1 < rifle jog < 3.4 < the unarmed run / sprint legs under the rifle torso
    */
-  private gait(v: number, crouch: boolean): { a: string; b: string | null; w: number; period: number; moving: number } {
-    const m = (n: string) => this.players.get(n)!.meta;
-    const moving = smoothstep(0.15, 0.7, v);
-    if (crouch) {
-      const c = m('crouchWalk');
-      return { a: 'crouchWalk', b: null, w: 0, period: c.stride! / Math.max(v, 0.25), moving };
-    }
-    // Each clip is used on its own, time-scaled, around its natural speed; blends only bridge the gaps between them
-    // (two clips whose feet land at different moments slide when mixed half and half).
-    const W = m('walk'), R = m('run'), S = m('sprint');
-    let a = 'walk', b: string | null = null, w = 0;
-    if (v > R.speed! * 1.18) { a = 'run'; b = 'sprint'; w = smoothstep(R.speed! * 1.18, S.speed! * 0.92, v); }
-    else if (v > W.speed! * 1.3) { b = 'run'; w = smoothstep(W.speed! * 1.3, R.speed! * 0.88, v); }
-    const A = m(a), stride = b ? lerp(A.stride!, m(b).stride!, w) : A.stride!;
-    if (w >= 1) { a = b!; b = null; w = 0; }
-    return { a, b, w, period: stride / Math.max(v, 0.25), moving };
+  private legMix(v: number, crouch: boolean, armed: boolean, amount: number) {
+    if (crouch) { this.want('crouchWalk', amount, 0); return; }
+    const g = this.gear;
+    const onStep = this.gaitShare < 0.6 || this.gaitPhase % 0.5 < 0.08;
+    const flip = (on: boolean, up: number, down: number) => (!onStep ? on : v > up ? true : v < down ? false : on);
+    g.jog = flip(g.jog, 2.1, 1.85);
+    g.run = flip(g.run, 3.9, 3.5);
+    g.sprint = flip(g.sprint, 6.4, 6.0);
+    g.free = flip(g.free, 3.4, 3.0);
+    if (armed && !g.free) this.want(g.jog ? 'rifleRun' : 'rifleWalk', amount, 0);
+    else this.want(!g.jog ? 'walk' : !g.run ? 'jog' : g.sprint ? 'sprint' : 'run', amount, 0);
   }
+
+  /** Is this foot planted, going by the gait clips on the legs right now (weighted vote)? */
+  private stanceVote(key: 'L' | 'R'): number {
+    let on = 0, all = 0;
+    for (const pl of this.list) {
+      const st = pl.meta.stance;
+      if (!st || pl.wl <= 0) continue;
+      const ph = (((this.gaitPhase + (pl.meta.sync ?? 0)) % 1) + 1) % 1, [from, to] = st[key];
+      all += pl.wl;
+      if ((ph >= from && ph <= to) || (ph + 1 >= from && ph + 1 <= to)) on += pl.wl;
+    }
+    return all > 0 ? on / all : 0;
+  }
+
+  /**
+   * Legs, after the clips: (1) stride warp - the feet's fore-aft reach from the hips is scaled so the stride matches
+   * the ground actually covered; (2) planting - from the moment the clips put a foot down until they lift it, the
+   * part of the sole that carries the foot (heel on landing, ball once the heel is up) does not move over the ground:
+   * the foot rolls over it and the body moves over the foot; on lift-off the hold is eased out. Both are applied with
+   * leg IK that leaves the knee direction and the foot's own tilt as the clip had them.
+   */
+  private plantFeet(p: PoseInput, on: boolean) {
+    const b = this.bones, root = this.root;
+    if (root.position.distanceToSquared(this.lastRoot) > 1) for (const f of this.feet) { f.off.set(0, 0, 0); f.locked = false; } // teleported
+    this.lastRoot.copy(root.position);
+    const warp = on ? this.strideWarp : 1;
+    const hipZ = (root.worldToLocal(_v.setFromMatrixPosition(b.ThighL.matrixWorld)).z + root.worldToLocal(_v2.setFromMatrixPosition(b.ThighR.matrixWorld)).z) / 2;
+    this.plant.pull = 0;
+    for (const f of this.feet) {
+      const foot = b[f.foot];
+      const anim = root.worldToLocal(_v3.setFromMatrixPosition(foot.matrixWorld));
+      anim.z = hipZ + (anim.z - hipZ) * warp;
+      root.localToWorld(anim);
+      // The part of the sole that carries the foot this frame, in the foot's own frame: the heel when it is the lower
+      // one (landing heel first), the ball of the foot when the heel is up, in between while the foot is flat.
+      foot.getWorldQuaternion(_q4); // the clip's tilt of the foot; kept through the IK below
+      const ball = b[f.toe].position, heel = _cF.set(0, ball.y, -0.06);
+      const dy = _v.copy(ball).applyQuaternion(_q4).y - _v2.copy(heel).applyQuaternion(_q4).y;
+      const carry = _cP.copy(ball).lerp(heel, clamp(0.5 + dy / 0.03, 0, 1));
+      const planted = on && !p.firstPerson && this.gaitShare > 0.35 && this.stanceVote(f.key) > 0.5;
+      if (planted) {
+        if (f.locked) {
+          // the point that carried the foot last frame has not moved over the ground: the ankle goes where that puts it
+          _v.copy(f.point).applyQuaternion(_q4);
+          const want = _v2.set(f.lock.x - _v.x - anim.x, 0, f.lock.z - _v.z - anim.z);
+          const pull = want.length();
+          if (pull > MAX_PLANT_PULL) want.multiplyScalar(MAX_PLANT_PULL / pull); // out of reach of the clip: let it drag
+          // A clip that suits the speed asks for no change here. In the middle of a change of gait it can ask the foot
+          // to stop dead from several metres a second; that is taken up over two or three frames instead of one.
+          if (p.dt > 1e-4) {
+            const du = want.sub(f.off).multiplyScalar(1 / p.dt).sub(f.vel).clampLength(0, PLANT_GRIP * p.dt);
+            f.vel.add(du);
+            f.off.addScaledVector(f.vel, p.dt);
+          }
+        }
+        // from here on it is this frame's carrying point that is held (the foot rolls from heel to ball over the stance)
+        f.point.copy(carry);
+        _v.copy(carry).applyQuaternion(_q4);
+        f.lock.set(anim.x + f.off.x + _v.x, 0, anim.z + f.off.z + _v.z);
+        f.locked = true;
+      } else {
+        // let go: the hold runs out like a critically damped spring, starting from the speed it had - so a foot that
+        // was being carried along by the floor against the clip (a change of gait in mid-stance) does not stop dead
+        f.locked = false;
+        f.vel.addScaledVector(f.vel, -2 * PLANT_RELEASE * p.dt).addScaledVector(f.off, -PLANT_RELEASE * PLANT_RELEASE * p.dt);
+        f.off.addScaledVector(f.vel, p.dt).clampLength(0, MAX_PLANT_PULL);
+      }
+      this.plant[f.key] = planted;
+      this.plant.pull = Math.max(this.plant.pull, f.off.length());
+      if (warp === 1 && f.off.lengthSq() < 1e-8) continue;
+      solveLegInPlace(b[f.thigh], b[f.shin], foot, anim.add(f.off));
+      setWorldQuaternion(foot, _q4);
+      foot.updateMatrixWorld(true);
+    }
+  }
+
+  /** Lab: show exactly one clip at a phase (0..1) on the whole body, with nothing laid over it. */
+  playClip(name: string, phase: number) {
+    for (const p of this.list) {
+      const w = p.meta.name === name ? 1 : 0;
+      p.wl = p.wu = p.tl = p.tu = w;
+      p.vl = p.vu = 0;
+      p.lower.weight = p.upper.weight = w;
+      if (w) p.lower.time = p.upper.time = p.time = Math.min((((phase % 1) + 1) % 1) * p.meta.duration, p.meta.duration - 1e-4);
+    }
+    this.restoreClean();
+    this.mixer.update(0);
+    this.saveClean();
+    this.bones.ArmL.position.copy(this.armRestL);
+    this.bones.ArmR.position.copy(this.armRestR);
+    this.weaponMount.visible = false;
+    this.root.updateMatrixWorld(true);
+    this.fresh = true;
+  }
+
+  clipMeta(name: string): ClipMeta | undefined { return this.players.get(name)?.meta; }
 
   // ------------------------------------------------------------- update
 
@@ -398,28 +518,27 @@ export class CharacterRig {
 
     // ---- target clip weights
     for (const pl of this.list) pl.tl = pl.tu = 0;
-    const g = this.gait(p.speed, p.crouch);
+    const go = smoothstep(0.1, 0.6, p.speed); // how much of the legs is gait rather than standing
     let stepping = false;
     if (p.seated) this.want('drive', 1, 1);
     else if (p.dropping) this.want('fall', 1, 1);
     else if (p.swimming) this.want(moving ? 'swim' : 'tread', 1, 1);
     else {
-      // legs
+      // legs: unarmed and armed movement use their own clips
       if (!p.grounded) this.want('air', 1, 0);
       else {
-        stepping = g.moving > 0.5;
-        this.want(p.crouch ? 'crouchIdle' : 'idle', 1 - g.moving, 0);
-        this.want(g.a, g.moving * (1 - g.w), 0);
-        if (g.b) this.want(g.b, g.moving * g.w, 0);
+        stepping = go > 0.5;
+        this.want(p.crouch ? 'crouchIdle' : armed ? 'rifleIdle' : 'idle', 1 - go, 0);
+        this.legMix(p.speed, p.crouch, armed, go);
       }
       // torso and arms
       if (armed) {
         if (!p.grounded) this.want('rifleIdle', 0, 1);
         else {
-          const k = p.crouch ? 0 : smoothstep(2.9, 4.4, p.speed);
-          this.want('rifleIdle', 0, 1 - g.moving);
-          this.want('rifleWalk', 0, g.moving * (1 - k));
-          this.want('rifleRun', 0, g.moving * k);
+          const k = p.crouch || !this.gear.jog ? 0 : 1; // the torso changes clip with the legs
+          this.want('rifleIdle', 0, 1 - go);
+          this.want('rifleWalk', 0, go * (1 - k));
+          this.want('rifleRun', 0, go * k);
         }
       } else for (const pl of this.list) pl.tu = pl.tl; // unarmed: the whole body plays the same clips
     }
@@ -444,13 +563,22 @@ export class CharacterRig {
       sl += pl.wl; su += pl.wu;
     }
     this.fresh = false;
-    // ---- stride phase: advance at the rate that makes the stride cover the ground actually travelled. The stride
-    // is that of the clips on screen right now (their cross-faded weights), so a change of state never makes the
-    // outgoing clip race; the cadence is also capped at what legs can do.
+    // ---- stride: one cycle of the legs must cover exactly the ground travelled in that time. The clips on the legs
+    // right now (cross-faded weights; an idle in the mix shortens the step) have a stride and a cycle time of their own;
+    // the difference to the actual speed is split evenly between cadence and stride length, as a person does.
     this.footstep = false;
-    let strideSum = 0, strideW = 0;
-    for (const pl of this.list) if (pl.wl > 0 && pl.meta.stride) { strideSum += pl.wl * pl.meta.stride; strideW += pl.wl; }
-    this.gaitPeriod = Math.max(0.42, (strideW > 0 ? strideSum / strideW : g.period * Math.max(p.speed, 0.25)) / Math.max(p.speed, 0.25));
+    let gw = 0, strideSum = 0, durSum = 0;
+    for (const pl of this.list) if (pl.wl > 0 && pl.meta.stride) { gw += pl.wl; strideSum += pl.wl * pl.meta.stride; durSum += pl.wl * pl.meta.duration; }
+    this.gaitShare = sl > 0 ? gw / sl : 0;
+    if (gw > 0) {
+      const stride = (strideSum / gw) * this.gaitShare, dur = durSum / gw, v = Math.max(p.speed, 0.05);
+      const warp = clamp(Math.sqrt((v * dur) / stride), 0.6, 1.2);
+      this.gaitPeriod = clamp((warp * stride) / v, dur * 0.62, dur * 1.6);
+      // the warp belongs to the gait: while the legs are still mostly standing it fades out (and it never jumps)
+      const want = 1 + (clamp((v * this.gaitPeriod) / stride, 0.35, 1.3) - 1) * smoothstep(0.1, 0.6, this.gaitShare);
+      this.strideWarp = this.fresh2 ? want : damp(this.strideWarp, want, 18, dt);
+    } else this.strideWarp = damp(this.strideWarp, 1, 18, dt);
+    this.fresh2 = false;
     if (p.grounded && !special && p.speed > 0.05) {
       const before = Math.floor(this.gaitPhase * 2);
       this.gaitPhase += ((this.backward ? -1 : 1) * dt) / this.gaitPeriod;
@@ -504,6 +632,9 @@ export class CharacterRig {
       else this.muzzle.copy(this.headPos);
       return;
     }
+
+    // ---- legs: stride length and foot planting
+    this.plantFeet(p, p.grounded && !special && this.gaitShare > 0.01);
 
     // ---- landing: a short knee bend with the feet kept where they touched down
     if (this.landT > 0) {
@@ -680,7 +811,7 @@ export class CharacterRig {
   /** What is playing, for the lab readout and tests: clip weights on the legs and on the torso. */
   describe(): string {
     const part = (k: 'lower' | 'upper') => this.list.filter((p) => p[k].weight > 0.02).map((p) => `${p.meta.name} ${(p[k].weight * 100).toFixed(0)}%`).join(' + ') || '-';
-    return `legs       ${part('lower')}\ntorso      ${part('upper')}\nstride     ${this.gaitPeriod.toFixed(2)} s cycle${this.backward ? ' (stepping backwards)' : ''}`;
+    return `legs       ${part('lower')}\ntorso      ${part('upper')}\nstride     ${this.gaitPeriod.toFixed(2)} s cycle, length x${this.strideWarp.toFixed(2)}${this.backward ? ' (stepping backwards)' : ''}\nfeet       ${this.plant.L ? 'L planted' : 'L free   '} ${this.plant.R ? 'R planted' : 'R free   '} hold ${(this.plant.pull * 100).toFixed(1)} cm`;
   }
 
   /** Snap smoothing state (after teleports / respawn). */
@@ -689,7 +820,8 @@ export class CharacterRig {
     this.root.rotation.y = yaw + Math.PI;
     this.landT = 0;
     this.backward = false;
-    this.fresh = true;
+    this.fresh = this.fresh2 = true;
+    for (const f of this.feet) { f.off.set(0, 0, 0); f.locked = false; }
   }
 
   dispose() {

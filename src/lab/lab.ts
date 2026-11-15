@@ -5,6 +5,8 @@ import { GROUP } from '../physics/physics';
 import { makeWeapon, WEAPONS, type WeaponId } from '../game/weapons';
 import type { Intents } from '../core/input';
 import type { Vehicle } from '../entities/vehicle';
+import { MOVE } from '../config/tuning';
+import { Compare } from './compare';
 import './lab.css';
 
 /**
@@ -29,6 +31,8 @@ const DIRECTIONS: { id: string; label: string; x: number; y: number }[] = [
   { id: 'fwd-left', label: '↖', x: -1, y: 1 }, { id: 'fwd-right', label: '↗', x: 1, y: 1 },
 ];
 const SPEEDS = [1, 0.5, 0.25, 0.1, 0];
+/** Clips that can be compared with their source animation. */
+const COMPARE_CLIPS = ['walk', 'jog', 'run', 'sprint', 'crouchWalk', 'rifleWalk', 'rifleRun', 'idle', 'rifleIdle', 'crouchIdle'];
 const CAR_MODES: { id: CarMode; label: string }[] = [
   { id: 'parked', label: 'Parked' }, { id: 'circle', label: 'Circle' }, { id: 'slalom', label: 'Slalom' }, { id: 'stop-go', label: 'Stop / go' }, { id: 'bounce', label: 'Bounce' },
 ];
@@ -52,6 +56,8 @@ export class Lab {
   private panel!: HTMLElement;
   private readout!: HTMLElement;
   private target = new THREE.Vector3();
+  /** Source-vs-retarget comparison (three figures playing one clip). */
+  compare!: Compare;
   /** Extra per-frame text for the readout, supplied by whoever knows more (animation debug). */
   extraReadout: (() => string) | null = null;
 
@@ -67,6 +73,7 @@ export class Lab {
     this.buildStage();
     this.placeCharacter();
     this.placeCar();
+    this.compare = new Compare(g);
     this.buildPanel();
     this.bindOrbit();
     g.onFrame.push((dt) => this.frame(dt));
@@ -156,6 +163,32 @@ export class Lab {
   setFocus(f: 'character' | 'car') { this.focus = f; if (f === 'car') this.orbitDist = Math.max(this.orbitDist, 7); else this.orbitDist = Math.min(this.orbitDist, 5); this.apply(); }
   setView(v: 'orbit' | 'first-person') { this.view = v; this.apply(); }
   setAimPitch(deg: number) { this.aimPitch = (deg * Math.PI) / 180; this.apply(); }
+  /**
+   * Show the source animation on its own skeleton next to our character playing the same clip (null = back to the
+   * game character). Starts in slow motion, side-on. `plainUrl` puts another clip file on the middle figure.
+   */
+  async setCompare(clip: string | null, plainUrl?: string) {
+    const g = this.g, p = g.player;
+    if (!clip) {
+      this.compare.hide();
+      p.rig.setVisible(true);
+      this.apply();
+      return;
+    }
+    const first = !this.compare.active;
+    this.state = 'idle';
+    await this.compare.show(clip, _v.set(p.pos.x, 0, p.pos.z + 6), plainUrl);
+    p.rig.setVisible(false);
+    if (first) {
+      if (g.timeScale === 1) g.timeScale = 0.25;
+      this.focus = 'character';
+      this.view = 'orbit';
+      this.orbitYaw = Math.PI / 2; this.orbitPitch = 0.05; this.orbitDist = 6.4;
+    }
+    this.apply();
+  }
+  setOverlay(on: boolean) { this.compare.overlay = on; this.compare.pose(); this.apply(); }
+
   /** One frame at normal speed while paused. */
   stepOnce() { this.g.frame(1 / 60); }
 
@@ -165,7 +198,7 @@ export class Lab {
     const len = Math.hypot(d.x, d.y) || 1;
     const move = (k: number) => ({ moveX: (d.x / len) * k, moveY: (d.y / len) * k });
     switch (s) {
-      case 'walk': return move(0.52); // the game's walk speed (2.6 m/s) is half stick; with a weapon it is also the aim-walk speed
+      case 'walk': return move((this.g.player.rig.clipMeta('walk')?.speed ?? 1.5) / MOVE.run); // walking pace (1.5 m/s, a third of the stick); aiming while moving is 2.6 m/s
       case 'run': return move(1);
       case 'sprint': return { ...move(1), sprint: true };
       case 'crouch-walk': return move(1);
@@ -199,6 +232,7 @@ export class Lab {
       p.teleport(STAGE.x - 6, p.pos.y, z, 0);
     }
     this.driveCar(dt);
+    this.compare.frame(dt);
     g.cam.firstPerson = this.view === 'first-person';
     g.cam.override = this.view === 'orbit' ? (cam) => this.orbitCamera(cam) : null;
     if (this.readout) this.readout.textContent = this.readoutText();
@@ -233,7 +267,8 @@ export class Lab {
   private orbitCamera(cam: THREE.PerspectiveCamera) {
     const g = this.g;
     const v = g.vehicle;
-    const want = this.focus === 'car' && v ? _v.copy(v.root.position).setY(v.root.position.y + 0.7) : _v.copy(g.player.renderPos).setY(g.player.renderPos.y + 1.0);
+    const want = this.compare.active ? _v.copy(this.compare.center).setY(1.0)
+      : this.focus === 'car' && v ? _v.copy(v.root.position).setY(v.root.position.y + 0.7) : _v.copy(g.player.renderPos).setY(g.player.renderPos.y + 1.0);
     if (this.target.lengthSq() === 0 || this.target.distanceTo(want) > 6) this.target.copy(want);
     this.target.lerp(want, 0.35);
     const cp = Math.cos(this.orbitPitch);
@@ -271,6 +306,8 @@ export class Lab {
       <header><h1>Animation lab</h1><p>Real game character, weapon and Toyota on a flat floor. Drag to orbit, scroll to zoom.</p></header>
       ${group('State', STATES.map((s) => btn('state', s.id, s.label)).join(''))}
       <p class="hint">Every state works with or without a weapon, except aim and reload, which pick up the Pulse Carbine.</p>
+      ${group('Compare with the source animation', COMPARE_CLIPS.map((c) => btn('compare', c, c)).join('') + btn('overlay', '1', 'Overlay source') + btn('compare', '', 'Close'))}
+      <p class="hint">Left: the source clip on its own skeleton. Middle: plain retarget onto your character. Right: the clip the game plays. Same moment in all three; use slow motion or Pause + Step frame.</p>
       ${group('Weapon', btn('weapon', '', 'No weapon') + (Object.keys(WEAPONS) as WeaponId[]).map((id) => btn('weapon', id, WEAPONS[id].name)).join(''))}
       ${group('Move direction (relative to aim)', DIRECTIONS.map((d) => btn('dir', d.id, d.label)).join(''))}
       ${group('Speed', SPEEDS.map((s) => btn('slow', s, s === 1 ? 'Normal' : s === 0 ? 'Pause' : `${s}×`)).join('') + '<button data-kind="step" data-id="1">Step frame</button>')}
@@ -284,7 +321,7 @@ export class Lab {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
       const { kind, id } = b.dataset as { kind: string; id: string };
-      if (kind === 'state') this.setState(id as LabState);
+      if (kind === 'state') { if (this.compare.active) void this.setCompare(null); this.setState(id as LabState); }
       else if (kind === 'weapon') this.setWeapon((id || null) as WeaponId | null);
       else if (kind === 'dir') this.setDirection(id);
       else if (kind === 'slow') this.setSlow(Number(id));
@@ -292,6 +329,8 @@ export class Lab {
       else if (kind === 'view') this.setView(id as 'orbit' | 'first-person');
       else if (kind === 'focus') this.setFocus(id as 'character' | 'car');
       else if (kind === 'car') this.setCar(id as CarMode);
+      else if (kind === 'compare') void this.setCompare(id || null);
+      else if (kind === 'overlay') this.setOverlay(!this.compare.overlay);
       b.blur();
     });
     const pitch = el.querySelector<HTMLInputElement>('#lab-pitch')!;
@@ -307,6 +346,8 @@ export class Lab {
     for (const b of this.panel.querySelectorAll<HTMLButtonElement>('button[data-kind]')) {
       const k = b.dataset.kind!;
       if (k in cur) b.setAttribute('aria-pressed', String(cur[k] === b.dataset.id));
+      else if (k === 'compare') b.setAttribute('aria-pressed', String(this.compare.active ? this.compare.clip === b.dataset.id : false));
+      else if (k === 'overlay') b.setAttribute('aria-pressed', String(this.compare.overlay));
     }
     this.panel.querySelector('#lab-pitch-out')!.textContent = `${Math.round((this.aimPitch * 180) / Math.PI)}°`;
     this.panel.querySelector<HTMLInputElement>('#lab-pitch')!.value = String(Math.round((this.aimPitch * 180) / Math.PI));
@@ -314,6 +355,7 @@ export class Lab {
 
   private readoutText(): string {
     const g = this.g, p = g.player, v = g.vehicle;
+    if (this.compare.active) return this.compare.readout();
     const lines = [
       `character  ${p.motor.horizontalSpeed().toFixed(2)} m/s  ${p.motor.grounded ? 'grounded' : 'airborne'}${p.motor.crouched ? '  crouched' : ''}`,
       p.weapon ? `weapon     ${p.weapon.def.name}  grip ${(p.rig.holdError.right * 1000).toFixed(1)} mm  fore-end ${(p.rig.holdError.left * 1000).toFixed(1)} mm` : 'weapon     none',
