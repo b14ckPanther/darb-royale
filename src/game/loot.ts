@@ -3,14 +3,18 @@ import type { Game } from './game';
 import type { Combatant } from '../entities/combatant';
 import { AMMO_INFO, makeWeapon, WEAPONS, type AmmoType, type WeaponId, type WeaponInst } from './weapons';
 import type { LootSpot } from '../world/kit';
+import { FILTER } from '../physics/physics';
 import { PAL } from '../world/materials';
 import { PROJECTS } from '../config/projects';
 import { logoMat } from '../world/brand';
+import { HEALS, HEAL_IDS, PACKS, ammoRoom, ammoWeight, capacityOf, loadOf, packLabel, roomFor, type HealId } from './items';
+import { healModel, packModel } from './itemModels';
 
 export type LootItem =
   | { kind: 'weapon'; weapon: WeaponInst }
   | { kind: 'ammo'; type: AmmoType; amount: number }
-  | { kind: 'heal'; count: number }
+  | { kind: 'heal'; id: HealId; count: number }
+  | { kind: 'pack'; level: number }
   | { kind: 'armor'; amount: number };
 
 export interface LootDrop {
@@ -25,6 +29,8 @@ export interface LootDrop {
   color: number;
   label: string;
   slot: number; // index into the instanced glow meshes
+  /** Dropped on purpose by this combatant: not picked up again automatically until they have walked away from it. */
+  ignore: Combatant | null;
 }
 
 export interface Cache {
@@ -34,6 +40,20 @@ export interface Cache {
   glow: THREE.Mesh;
   building: number;
 }
+
+/**
+ * What a loot spot holds, as shares of 1 (the remainder is an armor plate). On top of that, independently:
+ * `extraBandage` is the chance that one more bandage lies beside whatever spawned, and `extraPack` the chance that a
+ * backpack does. `pack` is the split between backpack levels 1 / 2 / 3 (caches: the rest of the time the cache holds no
+ * backpack). Street spots also force a weapon while fewer than 14 are out.
+ */
+export const LOOT_TABLE = {
+  street: { weapon: 0.28, ammo: 0.26, bandage: 0.2, aid: 0.07, med: 0.01, extraBandage: 0.22, extraPack: 0.22 },
+  indoor: { weapon: 0.4, ammo: 0.1, bandage: 0.08, aid: 0.14, med: 0.045, extraBandage: 0.35, extraPack: 0.12 },
+  pack: { street: [0.82, 0.17, 0.01], indoor: [0.6, 0.32, 0.08], cache: [0, 0.35, 0.15] },
+  /** Every cache holds a first aid kit and two bandages; this is the chance it also holds a med kit. */
+  cacheMed: 0.35,
+} as const;
 
 /** Which extra weapon types are in the loot pool (enabled once the stretch weapons are in). */
 export const lootConfig = { extraWeapons: true };
@@ -77,18 +97,6 @@ function ammoModel(type: AmmoType): THREE.Group {
   return g;
 }
 
-function healModel(): THREE.Group {
-  const g = new THREE.Group();
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.24, 14), itemMats.dark);
-  can.position.y = 0.12;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.09, 14), glowOf(PAL.mint));
-  band.position.y = 0.13;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.075, 0.05, 14), itemMats.brass);
-  cap.position.y = 0.265;
-  g.add(can, band, cap);
-  return g;
-}
-
 function armorModel(big: boolean): THREE.Group {
   const g = new THREE.Group();
   const shape = new THREE.Shape();
@@ -106,12 +114,13 @@ function describe(item: LootItem): { label: string; color: number } {
   switch (item.kind) {
     case 'weapon': return { label: `${item.weapon.gilded ? 'Gilded ' : ''}${item.weapon.def.name}`, color: item.weapon.gilded ? 0xffe08a : item.weapon.def.color };
     case 'ammo': return { label: `${AMMO_INFO[item.type].name} ×${item.amount}`, color: AMMO_INFO[item.type].color };
-    case 'heal': return { label: item.count > 1 ? `Mend gel ×${item.count}` : 'Mend gel', color: PAL.mint };
+    case 'heal': return { label: item.count > 1 ? `${HEALS[item.id].name} ×${item.count}` : HEALS[item.id].name, color: HEALS[item.id].color };
+    case 'pack': return { label: packLabel(item.level), color: PACKS[item.level].color };
     case 'armor': return { label: item.amount >= 100 ? 'Aegis vest' : 'Aegis plate', color: item.amount >= 100 ? PAL.gold : 0x8fe6ff };
   }
 }
 
-const MAX_DROPS = 260;
+const MAX_DROPS = 420;
 
 export class LootSystem {
   drops: LootDrop[] = [];
@@ -192,20 +201,26 @@ export class LootSystem {
       model.position.set(0, 0, 0.12);
       model.scale.setScalar(1.15);
     } else if (item.kind === 'ammo') model = ammoModel(item.type);
-    else if (item.kind === 'heal') model = healModel();
-    else model = armorModel(item.amount >= 100);
-    if (item.kind !== 'weapon') model.scale.setScalar(1.5);
+    else if (item.kind === 'heal') model = healModel(item.id);
+    else if (item.kind === 'pack') {
+      model = packModel(item.level);
+      model.position.set(0, 0.02, 0.07); // spin about the middle of the bag
+    } else model = armorModel(item.amount >= 100);
+    if (item.kind === 'heal') model.scale.setScalar(1.3);
+    else if (item.kind === 'pack') model.scale.setScalar(1.15);
+    else if (item.kind !== 'weapon') model.scale.setScalar(1.5);
     group.add(model);
     const { label, color } = describe(item);
     const drop: LootDrop = {
       id: this.nextId++, item, pos: pos.clone(), group, taken: false, phase: Math.random() * 6,
-      vel: pop ? pop.clone() : null, color, label, slot,
+      vel: pop ? pop.clone() : null, color, label, slot, ignore: null,
     };
     group.position.copy(pos);
     this.root.add(group);
     this.drops.push(drop);
-    const tall = item.kind === 'weapon' ? (item.weapon.gilded ? 5.5 : 3.6) : 1.6;
-    const wide = item.kind === 'weapon' ? 0.5 : 0.3;
+    const rare = (item.kind === 'heal' && item.id === 'med') || (item.kind === 'pack' && item.level === 3);
+    const tall = item.kind === 'weapon' ? (item.weapon.gilded ? 5.5 : 3.6) : rare ? 3.2 : item.kind === 'pack' ? 2.2 : 1.6;
+    const wide = item.kind === 'weapon' ? 0.5 : item.kind === 'pack' ? 0.4 : 0.3;
     this.c.set(color).multiplyScalar(item.kind === 'weapon' ? 1.6 : 1.1);
     this.beams.setColorAt(slot, this.c);
     this.discs.setColorAt(slot, this.c);
@@ -257,7 +272,17 @@ export class LootSystem {
     return new THREE.Vector3(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r);
   }
 
-  /** Lay out the match's loot from the district's spots. Best loot is inside buildings. */
+  /** Backpack level for a spot: level 1 is common on the street, level 3 is rare and mostly indoors. 0 = none. */
+  private rollPack(tier: number): number {
+    const r = this.game.rng.next();
+    const t = LOOT_TABLE.pack[tier === 0 ? 'street' : tier === 1 ? 'indoor' : 'cache'];
+    return r < t[0] ? 1 : r < t[0] + t[1] ? 2 : r < t[0] + t[1] + t[2] ? 3 : 0;
+  }
+
+  /**
+   * Lay out the match's loot from the district's spots (tier 0 = streets and yards, tier 1 = inside buildings,
+   * tier 2 = a project cache). Best loot is inside buildings; see LOOT_TABLE for the weights.
+   */
   spawnInitial(spots: LootSpot[]) {
     const rng = this.game.rng;
     let streetWeapons = 0;
@@ -266,31 +291,26 @@ export class LootSystem {
       if (s.tier === 2) { this.addCache(p, s.building ?? -1); continue; }
       p.y = this.game.physics.groundY(p.x, p.z, p.y + 1.2) + 0.02;
       const r = rng.next();
-      if (s.tier === 0) {
-        // keep enough guns on the street that nobody is unarmed for long
-        const forceWeapon = streetWeapons < 14 && rng.chance(0.5);
-        if (forceWeapon || r < 0.3) {
-          const id = this.rollWeapon(0);
-          this.spawn({ kind: 'weapon', weapon: makeWeapon(id) }, p);
-          this.spawn({ kind: 'ammo', type: WEAPONS[id].ammoType, amount: AMMO_INFO[WEAPONS[id].ammoType].pack }, this.scatterAround(p, 0.7));
-          streetWeapons++;
-        } else if (r < 0.62) {
-          const type: AmmoType = rng.chance(0.6) ? 'cell' : rng.chance(0.6) ? 'shell' : 'core';
-          this.spawn({ kind: 'ammo', type, amount: AMMO_INFO[type].pack }, p);
-        } else if (r < 0.82) this.spawn({ kind: 'heal', count: 1 }, p);
-        else this.spawn({ kind: 'armor', amount: 50 }, p);
-      } else {
-        if (r < 0.5) {
-          const id = this.rollWeapon(1);
-          this.spawn({ kind: 'weapon', weapon: makeWeapon(id, rng.chance(0.15)) }, p);
-          this.spawn({ kind: 'ammo', type: WEAPONS[id].ammoType, amount: AMMO_INFO[WEAPONS[id].ammoType].pack * 2 }, this.scatterAround(p, 0.75));
-        } else if (r < 0.7) this.spawn({ kind: 'armor', amount: rng.chance(0.4) ? 100 : 50 }, p);
-        else if (r < 0.88) this.spawn({ kind: 'heal', count: 2 }, p);
-        else {
-          const type: AmmoType = rng.chance(0.5) ? 'cell' : rng.chance(0.5) ? 'core' : 'shell';
-          this.spawn({ kind: 'ammo', type, amount: AMMO_INFO[type].pack * 2 }, p);
-        }
-      }
+      const T = s.tier === 0 ? LOOT_TABLE.street : LOOT_TABLE.indoor;
+      const n = s.tier === 0 ? 1 : 2;
+      // keep enough guns on the street that nobody is unarmed for long
+      const forceWeapon = s.tier === 0 && streetWeapons < 14 && rng.chance(0.5);
+      let acc: number = T.weapon;
+      if (forceWeapon || r < acc) {
+        const id = this.rollWeapon(s.tier);
+        this.spawn({ kind: 'weapon', weapon: makeWeapon(id, s.tier === 1 && rng.chance(0.15)) }, p);
+        this.spawn({ kind: 'ammo', type: WEAPONS[id].ammoType, amount: AMMO_INFO[WEAPONS[id].ammoType].pack * n }, this.scatterAround(p, 0.72));
+        if (s.tier === 0) streetWeapons++;
+      } else if (r < (acc += T.ammo)) {
+        const type: AmmoType = s.tier === 0 ? (rng.chance(0.6) ? 'cell' : rng.chance(0.6) ? 'shell' : 'core') : rng.chance(0.5) ? 'cell' : rng.chance(0.5) ? 'core' : 'shell';
+        this.spawn({ kind: 'ammo', type, amount: AMMO_INFO[type].pack * n }, p);
+      } else if (r < (acc += T.bandage)) this.spawn({ kind: 'heal', id: 'bandage', count: s.tier === 1 || rng.chance(0.35) ? 2 : 1 }, p);
+      else if (r < (acc += T.aid)) this.spawn({ kind: 'heal', id: 'aid', count: s.tier === 1 && rng.chance(0.25) ? 2 : 1 }, p);
+      else if (r < (acc += T.med)) this.spawn({ kind: 'heal', id: 'med', count: 1 }, p);
+      else this.spawn({ kind: 'armor', amount: s.tier === 1 && rng.chance(0.4) ? 100 : 50 }, p);
+      // bandages are the common find: often one more lies beside whatever else is here
+      if (rng.chance(T.extraBandage)) this.spawn({ kind: 'heal', id: 'bandage', count: s.tier === 1 && rng.chance(0.4) ? 2 : 1 }, this.scatterAround(p, 0.8));
+      if (rng.chance(T.extraPack)) this.spawn({ kind: 'pack', level: this.rollPack(s.tier) || 1 }, this.scatterAround(p, 1.0));
     }
   }
 
@@ -339,11 +359,15 @@ export class LootSystem {
       { kind: 'weapon', weapon: makeWeapon(id, true) },
       { kind: 'ammo', type: WEAPONS[id].ammoType, amount: AMMO_INFO[WEAPONS[id].ammoType].pack * 2 },
       { kind: 'armor', amount: 100 },
-      { kind: 'heal', count: 2 },
+      { kind: 'heal', id: 'aid', count: 1 },
+      { kind: 'heal', id: 'bandage', count: 2 },
     ];
+    if (rng.chance(LOOT_TABLE.cacheMed)) items.push({ kind: 'heal', id: 'med', count: 1 });
+    const packLevel = this.rollPack(2);
+    if (packLevel > 0) items.push({ kind: 'pack', level: packLevel });
     const base = by ? Math.atan2(by.pos.x - c.pos.x, by.pos.z - c.pos.z) : rng.next() * 6.28;
     items.forEach((item, i) => {
-      const a = base + (i - 1.5) * 0.55;
+      const a = base + (i - (items.length - 1) / 2) * 0.46;
       const rest = new THREE.Vector3(c.pos.x + Math.sin(a) * 1.5, 0, c.pos.z + Math.cos(a) * 1.5);
       rest.y = this.game.physics.groundY(rest.x, rest.z, c.pos.y + 1.5) + 0.02;
       const d = this.spawn(item, rest, new THREE.Vector3(Math.sin(a) * 2.4, 3.6, Math.cos(a) * 2.4));
@@ -377,20 +401,35 @@ export class LootSystem {
     return best;
   }
 
-  /** Would this combatant gain anything from the drop? */
+  /** Would this combatant gain anything from the drop, and can they carry it? */
   useful(d: LootDrop, c: Combatant): boolean {
     const it = d.item;
-    if (it.kind === 'ammo') return c.ammo[it.type] < AMMO_INFO[it.type].max;
-    if (it.kind === 'heal') return c.heals < c.maxHeals;
+    if (it.kind === 'ammo') return ammoRoom(c, it.type) > 0;
+    if (it.kind === 'heal') return roomFor(c, HEALS[it.id].weight) > 0;
     if (it.kind === 'armor') return c.armor < c.maxArmor;
+    if (it.kind === 'pack') return it.level > c.pack;
     return true;
   }
 
-  /** Take a drop. `swap` allows replacing the held weapon when both slots are full. */
+  /** The drop would be taken if only there were room for it (the carry limit is what refuses it). */
+  refused(d: LootDrop, c: Combatant): boolean {
+    const it = d.item;
+    if (it.kind === 'ammo') return c.ammo[it.type] < AMMO_INFO[it.type].max && roomFor(c, ammoWeight(it.type)) <= 0;
+    if (it.kind === 'heal') return roomFor(c, HEALS[it.id].weight) <= 0;
+    return false;
+  }
+
+  /**
+   * Take a drop. `swap` allows replacing the held weapon when both slots are full. Ammunition and healing items are
+   * limited by the carry capacity (what does not fit stays on the ground); a backpack is only taken when it is better
+   * than the one worn, and the old one is left in its place.
+   */
   take(d: LootDrop, c: Combatant, swap: boolean): boolean {
     if (d.taken) return false;
     const it = d.item;
     const g = this.game;
+    let label = d.label;
+    let item: HealId | undefined;
     if (it.kind === 'weapon') {
       const hasEmpty = c.weapons.some((w) => !w);
       if (!hasEmpty && !swap) return false;
@@ -402,42 +441,144 @@ export class LootSystem {
         this.spawn({ kind: 'weapon', weapon: dropped }, p);
       } else this.remove(d);
     } else if (it.kind === 'ammo') {
-      const got = c.addAmmo(it.type, it.amount);
+      const got = Math.min(it.amount, ammoRoom(c, it.type));
       if (got <= 0) return false;
+      c.ammo[it.type] += got;
       it.amount -= got;
+      label = `${AMMO_INFO[it.type].name} ×${got}`;
       if (it.amount <= 0) this.remove(d);
+      else d.label = describe(it).label;
     } else if (it.kind === 'heal') {
-      if (c.heals >= c.maxHeals) return false;
-      const got = Math.min(it.count, c.maxHeals - c.heals);
-      c.heals += got;
+      const got = c.addItem(it.id, it.count);
+      if (got <= 0) return false;
       it.count -= got;
+      item = it.id;
+      label = got > 1 ? `${HEALS[it.id].name} ×${got}` : HEALS[it.id].name;
       if (it.count <= 0) this.remove(d);
+      else d.label = describe(it).label;
+    } else if (it.kind === 'pack') {
+      if (it.level <= c.pack) return false;
+      const old = c.setPack(it.level);
+      const p = d.pos.clone();
+      this.remove(d);
+      if (old > 0) this.spawn({ kind: 'pack', level: old }, p);
     } else {
       if (c.armor >= c.maxArmor) return false;
       c.armor = Math.min(c.maxArmor, c.armor + it.amount);
       this.remove(d);
     }
     if (c.distToCam < 50) g.fx.pickup(new THREE.Vector3(d.pos.x, d.pos.y + 0.5, d.pos.z), d.color);
-    g.events.emit('pickup', { who: c, label: d.label, kind: it.kind, color: d.color });
+    g.events.emit('pickup', { who: c, label, kind: it.kind, color: d.color, item });
     return true;
   }
 
-  /** Eliminated combatants drop what they carried. */
+  // ---------------------------------------------------------------- dropping
+
+  /** Where something put down by `c` comes to rest: a step and a half ahead, on the ground, short of any wall. */
+  private throwSpot(c: Combatant, n = 0): THREE.Vector3 {
+    const g = this.game;
+    const yaw = c.aimYaw + (n === 0 ? 0 : (n % 2 === 1 ? 1 : -1) * Math.ceil(n / 2) * 0.5);
+    const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const from = c.motor.center(new THREE.Vector3());
+    const hit = g.physics.castRay(from, dir, 1.9, FILTER.worldOnly, c.motor.collider);
+    const dist = Math.max(0.4, (hit ? hit.dist : 1.9) - 0.35);
+    const rest = new THREE.Vector3(c.pos.x + dir.x * dist, 0, c.pos.z + dir.z * dist);
+    rest.y = g.physics.groundY(rest.x, rest.z, c.pos.y + 1.4) + 0.02;
+    if (rest.y < c.pos.y - 4 || rest.y > c.pos.y + 1.2) rest.y = c.pos.y + 0.02;
+    return rest;
+  }
+
+  /** Put an item on the ground in front of `c`, on purpose (inventory Drop). It is not auto-picked up again until they walk away. */
+  private throwDown(c: Combatant, item: LootItem, n = 0): LootDrop | null {
+    const rest = this.throwSpot(c, n);
+    const d = this.spawn(item, rest, new THREE.Vector3((rest.x - c.pos.x) * 1.6, 2.6, (rest.z - c.pos.z) * 1.6));
+    if (d) {
+      d.group.position.set(c.pos.x, c.pos.y + 1.0, c.pos.z);
+      d.ignore = c;
+    }
+    return d;
+  }
+
+  dropWeapon(c: Combatant, slot: number): boolean {
+    const w = c.weapons[slot];
+    if (!w) return false;
+    c.cancelActions();
+    w.model.removeFromParent();
+    c.weapons[slot] = null;
+    if (c.slot === slot && c.weapons[1 - slot]) c.slot = 1 - slot;
+    c.refreshWeaponModel();
+    return !!this.throwDown(c, { kind: 'weapon', weapon: w });
+  }
+
+  /** Drop reserve ammunition: one pack's worth by default. */
+  dropAmmo(c: Combatant, type: AmmoType, amount: number = AMMO_INFO[type].pack, n = 0): boolean {
+    const take = Math.min(c.ammo[type], Math.max(1, Math.round(amount)));
+    if (take <= 0) return false;
+    c.ammo[type] -= take;
+    return !!this.throwDown(c, { kind: 'ammo', type, amount: take }, n);
+  }
+
+  dropHeal(c: Combatant, id: HealId, count = 1, n = 0): boolean {
+    const take = Math.min(c.items[id], count);
+    if (take <= 0) return false;
+    if (c.useItem === id && c.items[id] - take <= 0) c.cancelUse();
+    c.items[id] -= take;
+    return !!this.throwDown(c, { kind: 'heal', id, count: take }, n);
+  }
+
+  /**
+   * Take the backpack off and put it down. The carry limit falls back to the bare-handed one, so whatever no longer
+   * fits is put down with it: reserve ammunition first (the heaviest stack first), then bandages, first aid kits and
+   * med kits. Returns the number of drops made.
+   */
+  dropPack(c: Combatant): number {
+    const level = c.pack;
+    if (level <= 0) return 0;
+    c.setPack(0);
+    let n = 0;
+    if (this.throwDown(c, { kind: 'pack', level }, n)) n++;
+    return n + this.spillOverflow(c, n);
+  }
+
+  /** Put down whatever exceeds the carry limit. */
+  spillOverflow(c: Combatant, n = 0): number {
+    let made = 0;
+    const over = () => loadOf(c) - capacityOf(c);
+    // ammunition: the heaviest stack first, just enough rounds
+    for (let guard = 0; guard < 8 && over() > 1e-6; guard++) {
+      const types = (Object.keys(c.ammo) as AmmoType[]).filter((t) => c.ammo[t] > 0).sort((a, b) => c.ammo[b] * ammoWeight(b) - c.ammo[a] * ammoWeight(a));
+      if (!types.length) break;
+      const t = types[0];
+      const need = Math.min(c.ammo[t], Math.ceil((over() - 1e-6) / ammoWeight(t)));
+      if (this.dropAmmo(c, t, need, n + made)) made++;
+      else break;
+    }
+    for (const id of HEAL_IDS) {
+      if (over() <= 1e-6) break;
+      const need = Math.min(c.items[id], Math.ceil((over() - 1e-6) / HEALS[id].weight));
+      if (need > 0 && this.dropHeal(c, id, need, n + made)) made++;
+    }
+    return made;
+  }
+
+  /** Eliminated combatants drop everything they carried: weapons, ammunition, healing items, backpack, armor. */
   dropAll(c: Combatant) {
     const g = this.game;
     const base = c.pos.clone();
     const items: LootItem[] = [];
     for (const w of c.weapons) if (w) { w.model.removeFromParent(); items.push({ kind: 'weapon', weapon: w }); }
-    for (const t of Object.keys(c.ammo) as AmmoType[]) if (c.ammo[t] > 0) items.push({ kind: 'ammo', type: t, amount: c.ammo[t] });
-    if (c.heals > 0) items.push({ kind: 'heal', count: c.heals });
+    for (const t of Object.keys(c.ammo) as AmmoType[]) if (c.ammo[t] > 0) { items.push({ kind: 'ammo', type: t, amount: c.ammo[t] }); c.ammo[t] = 0; }
+    for (const id of HEAL_IDS) if (c.items[id] > 0) { items.push({ kind: 'heal', id, count: c.items[id] }); c.items[id] = 0; }
+    if (c.pack > 0) { items.push({ kind: 'pack', level: c.pack }); c.packAtDeath = c.pack; c.setPack(0); }
     if (c.armor >= 25) items.push({ kind: 'armor', amount: c.armor >= 75 ? 100 : 50 });
     c.weapons = [null, null];
     items.forEach((item, i) => {
       const a = (i / Math.max(1, items.length)) * Math.PI * 2 + g.rng.next();
-      const rest = new THREE.Vector3(base.x + Math.cos(a) * 1.1, 0, base.z + Math.sin(a) * 1.1);
+      const r = 1.1 + (i % 2) * 0.45;
+      const rest = new THREE.Vector3(base.x + Math.cos(a) * r, 0, base.z + Math.sin(a) * r);
       rest.y = g.physics.groundY(rest.x, rest.z, base.y + 1.6) + 0.02;
       if (rest.y < base.y - 6) rest.y = base.y;
-      const d = this.spawn(item, rest, new THREE.Vector3(Math.cos(a) * 1.8, 3.2, Math.sin(a) * 1.8));
+      const d = this.spawn(item, rest, new THREE.Vector3(Math.cos(a) * 1.8 * (r / 1.1), 3.2, Math.sin(a) * 1.8 * (r / 1.1)));
       if (d) d.group.position.set(base.x, base.y + 1.0, base.z);
     });
   }
@@ -446,6 +587,7 @@ export class LootSystem {
     this.time += dt;
     for (const d of this.drops) {
       const g = d.group;
+      if (d.ignore && (!d.ignore.alive || Math.hypot(d.pos.x - d.ignore.pos.x, d.pos.z - d.ignore.pos.z) > 2.6)) d.ignore = null;
       if (d.vel) {
         // pop-out arc towards the resting spot
         d.vel.y -= 14 * dt;

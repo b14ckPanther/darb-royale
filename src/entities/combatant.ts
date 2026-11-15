@@ -4,11 +4,16 @@ import { Physics } from '../physics/physics';
 import { CharacterRig, type CharacterAssets, type PoseInput } from './character';
 import { dirToYaw } from '../core/math';
 import { type AmmoType, type WeaponInst, AMMO_INFO } from '../game/weapons';
+import { HEALS, HEAL_IDS, PACKS, capacityOf, loadOf, roomFor, type HealId } from '../game/items';
+import { packModel } from '../game/itemModels';
+import { ItemUsePose } from './itemUse';
 
 let nextId = 1;
 
 /** Shared body for the player and bots: physics motor + animated rig + vitals. */
 export class Combatant {
+  /** Called whenever a combatant's item use is broken off before it completes (set by the game: events, sound). */
+  static onUseCancelled: ((c: Combatant, item: HealId) => void) | null = null;
   readonly id = nextId++;
   name = 'Player';
   isPlayer = false;
@@ -39,8 +44,12 @@ export class Combatant {
   weapons: (WeaponInst | null)[] = [null, null];
   slot = 0;
   ammo: Record<AmmoType, number> = { cell: 0, shell: 0, core: 0, rocket: 0 };
-  heals = 0;
-  readonly maxHeals = 4;
+  /** Healing items carried, by kind. */
+  items: Record<HealId, number> = { bandage: 0, aid: 0, med: 0 };
+  /** Backpack level worn: 0 none, 1..3. */
+  pack = 0;
+  /** Backpack worn at the moment of elimination (the final-kill replay shows it again). */
+  packAtDeath = 0;
   readonly maxHp = 100;
   readonly maxArmor = 100;
   /** Seconds until the next shot is allowed. */
@@ -48,8 +57,10 @@ export class Combatant {
   reloadLeft = 0;
   reloadDur = 0;
   swapLeft = 0;
-  healLeft = 0;
-  readonly healDur = 2.4;
+  /** Healing item being used right now, the seconds left and the total time of that use. */
+  useItem: HealId | null = null;
+  useLeft = 0;
+  useDur = 0;
   bloom = 0;
   /** Keeps the weapon shouldered for a moment after firing from the hip. */
   aimHold = 0;
@@ -64,6 +75,11 @@ export class Combatant {
   distToCam = 0;
   protected pose: PoseInput;
   moveYaw = 0;
+  /** Parent of the worn backpack model: a child of the chest bone, its origin on the wearer's back. */
+  readonly backMount = new THREE.Group();
+  private shownPack = 0;
+  /** Item-use upper-body pose, applied over the rig after its own update. */
+  readonly usePose: ItemUsePose;
 
   constructor(protected physics: Physics, assets: CharacterAssets, scene: THREE.Object3D, groupBit: number) {
     this.motor = new Motor(physics, groupBit, this);
@@ -73,6 +89,13 @@ export class Combatant {
       dt: 0, speed: 0, moveYaw: 0, aimYaw: 0, aimPitch: 0, grounded: true, swimming: false, crouch: false, sprint: false,
       armed: false, aim: 0, seated: false, dropping: false, vy: 0, recoil: 0, firstPerson: false, reloadT: 0, healing: false,
     };
+    this.backMount.name = 'backMount';
+    // The chest bone's own frame leans back relative to the jacket's back surface (measured from the skinned mesh:
+    // the shoulder blades are at z = -0.15, the small of the back at -0.07), so the mount is tilted to lie along it.
+    this.backMount.position.set(0, 0.03, -0.145);
+    this.backMount.rotation.x = -0.26;
+    this.rig.bones.Chest.add(this.backMount);
+    this.usePose = new ItemUsePose(this.rig);
   }
 
   teleport(x: number, y: number, z: number, yaw = 0) {
@@ -115,7 +138,7 @@ export class Combatant {
     p.crouch = m.crouched;
     p.sprint = this.sprinting;
     p.armed = this.armed;
-    p.aim = Math.max(this.aimAmount, this.aimHold > 0 ? 1 : 0);
+    p.aim = this.useItem ? 0 : Math.max(this.aimAmount, this.aimHold > 0 ? 1 : 0); // both hands are busy during a use
     p.seated = this.seated;
     p.dropping = this.dropping;
     p.vy = m.vel.y;
@@ -126,6 +149,57 @@ export class Combatant {
     p.reloadT = this.reloadT;
     p.healing = this.healing;
     this.rig.update(p);
+    this.usePose.update(p, this.useItem, this.useDur - this.useLeft, this.useProgress);
+  }
+
+  // ---------------------------------------------------------------- carrying
+
+  /** Carry units in use (reserve ammunition and healing items) and the limit set by the backpack. */
+  get load(): number { return loadOf(this); }
+  get capacity(): number { return capacityOf(this); }
+
+  /** 0..1 progress of the item use in hand (0 when idle). */
+  get useProgress(): number { return this.useItem && this.useDur > 0 ? Math.min(1, Math.max(0, 1 - this.useLeft / this.useDur)) : 0; }
+
+  /** Add healing items, as many as fit in the carry capacity. Returns how many were taken. */
+  addItem(id: HealId, count = 1): number {
+    const got = Math.min(count, roomFor(this, HEALS[id].weight));
+    this.items[id] += got;
+    return got;
+  }
+
+  /** Put healing items straight into the inventory, ignoring the carry limit (tests, the lab). */
+  giveItem(id: HealId, count = 1) {
+    this.items[id] = Math.max(0, this.items[id] + count);
+  }
+
+  /** Wear a backpack (0 takes it off). Returns the level that was worn before. */
+  setPack(level: number): number {
+    const old = this.pack;
+    this.pack = Math.max(0, Math.min(PACKS.length - 1, Math.round(level)));
+    this.showPack(this.pack);
+    return old;
+  }
+
+  /** Show a backpack model on the back without changing what is carried (replay). */
+  showPack(level: number) {
+    if (level === this.shownPack) return;
+    this.shownPack = level;
+    const m = this.backMount;
+    for (let i = m.children.length - 1; i >= 0; i--) m.remove(m.children[i]);
+    if (level > 0) m.add(packModel(level));
+  }
+
+  /** Break off the item use in hand. Nothing is consumed. Returns the item that was being used, if any. */
+  cancelUse(): HealId | null {
+    const id = this.useItem;
+    if (!id) return null;
+    this.useItem = null;
+    this.useLeft = 0;
+    this.healing = false;
+    this.motor.speedScale = 1;
+    Combatant.onUseCancelled?.(this, id);
+    return id;
   }
 
   get pos() {
@@ -180,11 +254,11 @@ export class Combatant {
   cancelActions() {
     this.reloadLeft = 0;
     this.reloadT = 0;
-    this.healLeft = 0;
-    this.healing = false;
+    this.cancelUse();
     this.motor.speedScale = 1;
   }
 
+  /** Grant reserve ammunition up to the per-type ceiling. Does not check the carry limit: loot pickups do (LootSystem.take). */
   addAmmo(type: AmmoType, amount: number): number {
     const before = this.ammo[type];
     this.ammo[type] = Math.min(AMMO_INFO[type].max, before + amount);
@@ -193,20 +267,25 @@ export class Combatant {
 
   canReload(): boolean {
     const w = this.weapon;
-    return !!w && w.mag < w.def.mag && this.ammo[w.def.ammoType] > 0 && this.reloadLeft <= 0 && this.healLeft <= 0;
+    return !!w && w.mag < w.def.mag && this.ammo[w.def.ammoType] > 0 && this.reloadLeft <= 0 && !this.useItem;
   }
 
   resetLoadout() {
     this.weapons = [null, null];
     this.slot = 0;
     this.ammo = { cell: 0, shell: 0, core: 0, rocket: 0 };
-    this.heals = 0;
+    for (const id of HEAL_IDS) this.items[id] = 0;
+    this.setPack(0);
+    this.packAtDeath = 0;
+    this.useItem = null;
+    this.useLeft = this.useDur = 0;
+    this.usePose.hide();
     this.hp = this.maxHp;
     this.armor = 0;
     this.alive = true;
     this.kills = 0;
     this.damageDealt = 0;
-    this.cooldown = this.reloadLeft = this.swapLeft = this.healLeft = this.bloom = this.aimHold = 0;
+    this.cooldown = this.reloadLeft = this.swapLeft = this.bloom = this.aimHold = 0;
     this.shotsFired = this.shotsHit = 0;
     this.healing = false;
     this.reloadT = 0;
@@ -225,6 +304,7 @@ export class Combatant {
   }
 
   dispose() {
+    this.usePose.dispose();
     this.motor.dispose();
     this.rig.dispose();
   }

@@ -12,16 +12,16 @@ const res = await page.evaluate(async () => {
 
   // 1. restart hygiene: dirty everything, end the match, start again
   g.invulnerable = true; m.start(); land();
-  p.giveWeapon(makeWeapon('launcher')); p.addAmmo('rocket', 4); p.heals = 2; p.hp = 30; p.crouchToggle = true; g.cam.firstPerson = true;
+  p.giveWeapon(makeWeapon('launcher')); p.addAmmo('rocket', 4); p.giveItem('aid', 2); p.setPack(2); p.hp = 30; p.crouchToggle = true; g.cam.firstPerson = true;
   g.input.script = { fire: true, firePressed: true }; g.fastForward(0.3); g.input.script = null; // a projectile in flight
-  g.input.scriptOnce = { healPressed: true }; g.fastForward(0.3);
+  g.input.scriptOnce = { use: 2 }; g.fastForward(0.3);
   const crate = g.physics.solids.find((s) => s.destructible && !s.destroyed); g.damageProp(crate, 999, p.pos);
   const v = g.vehicle; const lane = D.api.clearLane(40); p.teleport(lane.x - 2.4, 0.1, lane.z - 3, 0); v.setSpawn(lane.x, lane.z - 3, 0); g.fastForward(0.6); v.tryEnter(p);
   g.invulnerable = false; g.combat.damage(p, 999, m.bots.find((b) => b.alive), { cause: 'weapon', weapon: 'x' });
   g.fastForward(3);
   out.diedInCar = { phase: g.phase, driver: !!v.driver, playerVehicle: !!p.vehicle, result: m.stats && m.stats.result };
   g.invulnerable = true; m.start();
-  out.restart = { phase: g.phase, hp: p.hp, armor: p.armor, heals: p.heals, weapons: p.weapons.filter(Boolean).length, healLeft: p.healLeft, reloadLeft: p.reloadLeft, seated: p.seated, vehicle: !!p.vehicle, driver: !!v.driver,
+  out.restart = { phase: g.phase, hp: p.hp, armor: p.armor, heals: p.items.bandage + p.items.aid + p.items.med + p.pack + p.load, weapons: p.weapons.filter(Boolean).length, healLeft: p.useItem ? 1 : 0, reloadLeft: p.reloadLeft, seated: p.seated, vehicle: !!p.vehicle, driver: !!v.driver,
     motorFrozen: p.motor.frozen, colliderEnabled: p.motor.collider.isEnabled(), dying: g.dying.length, projectiles: g.combat.projectiles.length, crateRestored: !crate.destroyed && crate.colliders.length > 0,
     carHp: v.hp, carDestroyed: v.destroyed, camOverride: !!g.cam.override, camExclude: !!g.cam.excludeBody, distScale: g.cam.distScale, paused: g.paused, zoneStage: g.zone.stage, zoneRadius: Math.round(g.zone.radius),
     botsAlive: m.bots.filter((b) => b.alive).length, botsArmed: m.bots.filter((b) => b.weapon).length, cachesClosed: g.loot.caches.filter((c) => !c.opened).length, visible: p.rig.root.visible, kills: p.kills, crouchToggle: p.crouchToggle, firstPerson: g.cam.firstPerson };

@@ -22,8 +22,8 @@ function loadSettings(): Settings {
 
 const CONTROLS: [string, string][] = [
   ['W A S D', 'Move'], ['Mouse', 'Look'], ['Left click', 'Fire'], ['Right click', 'Aim'], ['Shift', 'Sprint'], ['Space', 'Jump · vault'],
-  ['C', 'Crouch'], ['V', 'First / third person'], ['E', 'Pick up · open · drive'], ['R', 'Reload'], ['Q', 'Mend gel'], ['1 2 · wheel', 'Switch weapon'],
-  ['M', 'Map'], ['Esc', 'Pause'],
+  ['C', 'Crouch'], ['V', 'First / third person'], ['E', 'Pick up · open · drive'], ['R', 'Reload'], ['1 2 · wheel', 'Switch weapon'],
+  ['3 4 5', 'Bandage · first aid kit · med kit'], ['Q', 'Best healing item'], ['Tab', 'Inventory'], ['M', 'Map'], ['Esc', 'Pause'],
 ];
 
 /** Start screen, pause menu and the win/lose screen. */
