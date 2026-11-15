@@ -6,6 +6,7 @@ const tests = [
   ['movement smoothness', 'tests/smoothness-test.mjs', []],
   ['Toyota drive', 'tests/drive-test.mjs', []],
   ['weapons', 'tests/weapons-test.mjs', []],
+  ['backpacks + healing items (carry limits, heal rules, cancel, inventory, bots)', 'tests/items-test.mjs', []],
   ['gamepad', 'tests/gamepad-test.mjs', []],
   ['audio', 'tests/audio-test.mjs', []],
   ['final-kill replay', 'tests/replay-test.mjs', []],

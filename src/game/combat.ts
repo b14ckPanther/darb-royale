@@ -5,6 +5,8 @@ import { FILTER, type RayHit } from '../physics/physics';
 import { damageAt, type WeaponInst } from './weapons';
 import type { KillCause } from './events';
 import { clamp, lerp } from '../core/math';
+import { HEALS, healResult, healUsable, type HealId } from './items';
+import { ITEMS } from '../config/tuning';
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _aim = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 const _n = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -56,17 +58,15 @@ export class Combat {
     const w = c.weapon;
     if (w) c.bloom = Math.max(0, c.bloom - w.def.bloomRecover * dt);
 
-    // heal channel
-    if (c.healLeft > 0) {
-      c.healLeft -= dt;
-      if (c.healLeft <= 0) {
-        c.heals--;
-        c.hp = Math.min(c.maxHp, c.hp + 45);
-        c.healing = false;
-        c.motor.speedScale = 1;
-        g.events.emit('heal', { who: c, phase: 'end' });
+    // item use: shooting or sprinting breaks it off (nothing is consumed); otherwise it runs to the end
+    if (c.useItem) {
+      const shoots = !!w && (fire || firePressed);
+      if (shoots || c.input.sprint || !c.alive) c.cancelUse();
+      else {
+        c.useLeft -= dt;
+        if (c.useLeft <= 0) this.finishUse(c);
+        return false;
       }
-      return false;
     }
     // reload
     if (c.reloadLeft > 0 && w) {
@@ -103,15 +103,50 @@ export class Combat {
     return true;
   }
 
-  startHeal(c: Combatant): boolean {
-    if (c.heals <= 0 || c.hp >= c.maxHp || c.healLeft > 0 || !c.alive) return false;
+  /** Why a healing item cannot be used right now, or null when it can. */
+  useBlocked(c: Combatant, id: HealId): string | null {
+    if (!c.alive) return 'Eliminated';
+    if (c.items[id] <= 0) return `No ${HEALS[id].name.toLowerCase()}`;
+    if (!healUsable(id, c.hp)) return HEALS[id].cap >= c.maxHp ? 'Health is full' : `${HEALS[id].name} only heals up to ${HEALS[id].cap}`;
+    if (c.seated || c.vehicle) return 'Not while driving';
+    if (c.dropping) return 'Not during the drop';
+    if (c.motor.swimming) return 'Not while swimming';
+    return null;
+  }
+
+  /**
+   * Begin using a healing item. The use takes the item's time, slows movement, and is broken off by shooting,
+   * sprinting, switching or picking up a weapon, getting in the car, or being eliminated. The item is consumed and
+   * the health restored only when the use completes (see finishUse).
+   */
+  startUse(c: Combatant, id: HealId): boolean {
+    if (c.useItem === id || this.useBlocked(c, id)) return false;
+    if (c.useItem) c.cancelUse();
     c.reloadLeft = 0;
     c.reloadT = 0;
-    c.healLeft = c.healDur;
+    c.useItem = id;
+    c.useDur = c.useLeft = HEALS[id].time;
     c.healing = true;
-    c.motor.speedScale = 0.62;
-    this.game.events.emit('heal', { who: c, phase: 'start' });
+    c.motor.speedScale = ITEMS.useMoveScale;
+    this.game.events.emit('heal', { who: c, phase: 'start', item: id });
     return true;
+  }
+
+  /** Break off a use (the item is kept). */
+  cancelUse(c: Combatant): boolean {
+    return c.cancelUse() !== null;
+  }
+
+  private finishUse(c: Combatant) {
+    const id = c.useItem!;
+    c.useItem = null;
+    c.useLeft = 0;
+    c.healing = false;
+    c.motor.speedScale = 1;
+    c.items[id] = Math.max(0, c.items[id] - 1);
+    const before = c.hp;
+    c.hp = healResult(id, c.hp);
+    this.game.events.emit('heal', { who: c, phase: 'end', item: id, healed: c.hp - before });
   }
 
   private fire(c: Combatant, w: WeaponInst, origin: THREE.Vector3, dir: THREE.Vector3) {
@@ -195,10 +230,6 @@ export class Combat {
     if (attacker && attacker !== victim) {
       victim.lastAttacker = attacker;
       attacker.damageDealt += amount;
-    }
-    if (victim.healLeft > 0) {
-      victim.cancelActions();
-      g.events.emit('heal', { who: victim, phase: 'cancel' });
     }
     const pos = o.pos ? o.pos.clone() : victim.motor.center(_p).clone();
     const killed = victim.hp <= 0;

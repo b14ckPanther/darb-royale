@@ -4,6 +4,9 @@ import { FILTER, GROUP, RAPIER } from '../physics/physics';
 import { Motor } from '../physics/motor';
 import { makeWeapon, WEAPONS } from '../game/weapons';
 import { audio } from '../audio/audio';
+import { HEALS, HEAL_IDS, PACKS } from '../game/items';
+import { LOOT_TABLE } from '../game/loot';
+import { ITEMS } from '../config/tuning';
 import { BUILDING_ROT } from '../world/buildings';
 
 /** Deterministic hooks for the canvas inspector and automated tests. */
@@ -136,7 +139,7 @@ export function installTestHooks(game: Game, menus?: any) {
     game.physics.world.intersectionsWithShape({ x, y: y + 0.85, z }, { x: 0, y: 0, z: 0, w: 1 }, obstacleBox, () => { hit = true; return false; }, undefined, FILTER.worldOnly);
     return hit;
   };
-  window.__DARB__.api = { makeWeapon, WEAPONS, audio, BUILDING_ROT, FILTER, GROUP, Motor, clearLane, nearObstacle };
+  window.__DARB__.api = { makeWeapon, WEAPONS, audio, BUILDING_ROT, FILTER, GROUP, Motor, clearLane, nearObstacle, HEALS, HEAL_IDS, PACKS, ITEMS, LOOT_TABLE };
   window.__DARB__.runCollisionSuite = async (opts?: any) => {
     const { runCollisionSuite } = await import('./collisionSuite');
     return runCollisionSuite(game, opts);

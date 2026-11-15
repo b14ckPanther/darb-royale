@@ -10,7 +10,10 @@ export type SfxName =
   | 'impact_wall' | 'impact_metal' | 'hit_armor' | 'hit_health' | 'hit_marker' | 'headshot_marker' | 'kill_confirm'
   | 'armor_break' | 'player_hurt' | 'dissolve'
   // loot
-  | 'pickup_weapon' | 'pickup_ammo' | 'pickup_armor' | 'pickup_heal' | 'heal_start' | 'heal_done' | 'crate_open'
+  | 'pickup_weapon' | 'pickup_ammo' | 'pickup_armor' | 'crate_open'
+  // backpacks and healing items
+  | 'pickup_bandage' | 'pickup_aid' | 'pickup_med' | 'pickup_pack' | 'item_drop' | 'pack_full'
+  | 'heal_start' | 'use_bandage' | 'use_aid' | 'use_med' | 'use_cancel' | 'heal_done'
   // zone / match
   | 'zone_warning' | 'zone_shrink' | 'zone_damage' | 'match_start' | 'drop_deploy' | 'drop_land' | 'win' | 'lose' | 'countdown'
   // vehicle
