@@ -270,6 +270,7 @@ export class Lab {
     el.innerHTML = `
       <header><h1>Animation lab</h1><p>Real game character, weapon and Toyota on a flat floor. Drag to orbit, scroll to zoom.</p></header>
       ${group('State', STATES.map((s) => btn('state', s.id, s.label)).join(''))}
+      <p class="hint">Every state works with or without a weapon, except aim and reload, which pick up the Pulse Carbine.</p>
       ${group('Weapon', btn('weapon', '', 'No weapon') + (Object.keys(WEAPONS) as WeaponId[]).map((id) => btn('weapon', id, WEAPONS[id].name)).join(''))}
       ${group('Move direction (relative to aim)', DIRECTIONS.map((d) => btn('dir', d.id, d.label)).join(''))}
       ${group('Speed', SPEEDS.map((s) => btn('slow', s, s === 1 ? 'Normal' : s === 0 ? 'Pause' : `${s}×`)).join('') + '<button data-kind="step" data-id="1">Step frame</button>')}
