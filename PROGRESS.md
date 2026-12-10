@@ -116,6 +116,58 @@ modules to tests so they also run against the production preview (http://127.0.0
 wall-test (collision, `--self-check`), smoothness-test, drive-test, weapons-test, gamepad-test, audio-test, replay-test,
 real-input (full Chromium), match-sim N seed, building-check N, p1-play / p2-play (older scripted plays; p1 needs `?sandbox`).
 
+## PASS 2 — "my world" (started 2026-11-12 ~09:30): real projects replace the placeholders
+
+Baseline committed on branch `my-world`, tag `v1-placeholders` (undo this pass: `git restore . && git clean -fd` or
+checkout the tag). Nothing from this pass is committed yet (user only asked for the baseline commit).
+
+User's rules: 8 buildings in order Darb City, YellowShifts, Darb Kinton, Darb Juryoku, Darb Ki, Darb Budokai (rooms:
+Darb Capsule, Darb Genki), Darb Sennin, Darb Scouter. NOTHING from BudgetPal, Darb REST, Caramel, Raghad Beauty, Ludo,
+StabilityTracker, lzbedat3 (incl. MyPortfolio media: `media/darb-rest`, `media/caramel`, `media/lite/caramel`,
+`media/lite/raghad-beauty`, `brand/budgetpal`, `media/darb/screens` (shows products), Darb-City `showroom/` and its
+`business-*-narrow` screens which show Caramel). No questions; report design choices + which projects lacked material.
+
+Done so far:
+- `src/config/projects.ts` = single source (names, taglines, plaque text, role, status line, accents, streets, cache, image paths).
+- `scripts/build-project-art.mjs` renders all images into `public/projects/<id>/` (logo, sign, plaque, billboard, poster,
+  banner, screens, art) from the user's folders with Playwright. Designed-from-README visuals: Kinton/Ki/Capsule/Genki
+  screen-1, Scouter mark + screen-3 (its favicon and two screenshots show a starred orb = third-party franchise item,
+  deliberately not used). `scripts/contact-sheet.mjs` for reviewing images.
+- `src/world/brand.ts` (display/screen/plaque/poster/mural/logoPlate/accentStrip/neonBar/paintMat/liveMapMat/globeMat/
+  mirrorMat), `src/world/districtFx.ts` (beams, radar sweep, beacons from `draft.effects`), buildings load by project id
+  (`src/world/buildings/<id>.ts`), `BUILDING_ROT`, signs use the real sign image, `carSpawn` in drafts.
+- Layout: Darb City = centre lot (lot 4), plaza moved to SW lot (lot 6), PROJECT_LOTS reordered. Old p4 (market) and p6
+  (boathouse) deleted (in git history).
+- Accents chosen: city gold, YellowShifts yellow/crimson (brand), Kinton cyan (invented), Juryoku violet (invented),
+  Ki ember/mint (brand), Budokai red/gold (its tokens), Capsule green/orange, Genki warm white, Sennin ivory, Scouter phosphor/amber.
+
+In flight: worker A reshapes darb-juryoku, darb-budokai, darb-sennin; worker B reshapes darb-kinton, darb-ki
+(brief: `docs/reshape-brief.md`). Lead writes yellowshifts.ts (new fuel station, car spawn), darb-scouter.ts (new radar
+tower), darb-city.ts (add tall tower + live map to old glass HQ).
+
+Lead done since: yellowshifts.ts (fuel station, PASS, car parks under the canopy via `carSpawn`), darb-scouter.ts (radar
+tower, PASS), darb-city.ts (44 m tower + live maps + real screens, PASS, 475 parts), `src/world/dressing.ts` (10
+billboards, 10 street gantries, corner signposts, promenade/pier signs, walk of projects in the plaza, painted road names,
+lamp banners, lamps tinted to the nearest project's accent), game text (locationName uses streets/plaza/buildings, kill
+feed shows the place, caches named + coloured + fixed gilded weapon per project, menu list, minimap colours + names),
+sandbox + tests moved to `game.clearLane()`; legacy p1-play/p2-play removed.
+
+Session 4 (2026-11-12 15:27, after another usage-limit stop):
+- User feedback mid-pass: "do not show the map of darb city like this but the identity" → tower faces now carry a designed
+  Darb identity panel (`art.jpg`: mark, Darb · درب · דרב, promise); the interior live map is redrawn in Darb's green/gold
+  (`screen-1`, pins = CITY_PLACES in the art script / CITY_PINS in darb-city.ts); light map screenshots are no longer used.
+- Motor: engine auto-step removed; `Motor.tryStep` (capsule sweeps up/forward/down + ray check that the ledge tops out
+  within step height) handles kerbs/plinths, also when approached at an angle. Wall test + smoothness test PASS again.
+- Wall test start points must fit the FULL capsule (probes dropped into palm fronds started out penetrating).
+- Buildings: darb-kinton, darb-juryoku, darb-budokai reshaped by workers and PASS. Workers resumed at 15:30 for
+  darb-sennin (worker A) and darb-ki (worker B). If they die again: write those two myself from `docs/reshape-brief.md`.
+
+PASS 2 COMPLETE (2026-11-12 ~16:20). All 8 buildings reshaped (workers finished Sennin + Ki). `npm test` all green,
+`tests/project-shots.mjs` PASS (each building shows only its own project's images; only the 10 allowed project folders
+appear anywhere; shots in `artifacts/shots/final/`), perf 60 fps at 1x and retina, production build tested on :4188.
+Image panels are matte (glossy ones glared). Not committed: pass 2 sits uncommitted on branch `my-world` on top of tag
+`v1-placeholders` (user only asked for the baseline commit). Final report delivered.
+
 ## Status: complete (2026-11-12 ~08:50)
 
 `npm test` all green on the finished district; evidence pass-2 captured and checked; production build tested through the
@@ -123,3 +175,28 @@ preview server (real-input, edge-cases, smoothness, drive, weapons, wall test, p
 Not done / open: nothing committed to git; audio never listened to by a person; gamepad only simulated; independent code
 review never completed (usage limits) and was replaced by `tests/edge-cases.mjs`; project names are still placeholders
 (user asked whether they were from their GitHub — they are not; offered to fill them in).
+
+## Pass 3 — five problems from the owner's hand playtest (started 2026-11-14)
+
+Order fixed by the owner: 1 black spots, 2 weapon in hands, 3 animation set, 4 Toyota wheels, 5 death camera.
+One commit per problem. Verification by frame sequences, not stills; `/lab` page for the owner to judge motion.
+
+### 1. Flickering black spots — FIXED
+- Symptom reproduced: a black block covering up to half the screen for exactly one frame, about once every 500 frames
+  at retina resolution (never seen at device-pixel-ratio 1, which is why earlier test runs missed it).
+- Chain of cause: stair / extruded profiles with collinear corners are triangulated into zero-area triangles; three.js
+  gives those zero-length normals; 4x MSAA occasionally catches one as a sliver; `normalize(vec3(0))` in the standard
+  shader is NaN; the hemisphere-light term (the only lighting term without a clamp) carries it into the HDR buffer;
+  the bloom mip chain spreads one NaN texel over the coarsest mip, i.e. a block hundreds of pixels wide.
+- Bisect notes: MSAA 0 or 2 = gone, flat shading on that mesh = gone, hiding the hemisphere light = gone (program
+  changes), bloom intensity 0 = NOT gone (NaN * 0 is still NaN). Centroid interpolation of the normal did not help
+  (the vertex normals themselves were zero) and was reverted.
+- Fix: `repairDegenerateNormals` in `src/world/kit.ts`, called from the kit's geometry intake (`normalise`). The
+  degenerate triangles stay (no T-junctions) and take the normal of the face they lie in. 5 building meshes were affected.
+- Test: `node tests/flicker-test.mjs` (in `npm test`). Records 2,160 consecutive frames at retina resolution in six
+  scenes and checks (1) frames for a solid black block that is lit before and after, (2) the HDR buffer for NaN/Inf
+  texels, (3) all scene geometry for zero-length normals. A self-check injects a zero-normal quad for one frame and
+  requires 1 and 2 to catch it. Verified to FAIL on the pre-fix code (sweep scene, frame 437) and PASS after.
+  `--off=bloom,msaa,...` switches features off for bisecting; `--save` keeps every frame.
+- A dark pillar sliding past the third-person camera in one frame makes a ~40 px black strip; that is real geometry
+  and the test's minimum block size (80 px of 960) is set above it on purpose.

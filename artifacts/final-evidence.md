@@ -76,3 +76,24 @@ failure applies. The two things that would move it most are a less uniform colou
 - Gamepad support was only exercised with a simulated pad.
 - An independent code review was started twice and cut off both times by usage limits; `tests/edge-cases.mjs` covers
   the scenarios it was asked to trace.
+
+## Pass 2: the real projects (2026-11-12)
+
+The eight placeholder buildings were replaced by the real projects; gameplay, physics and tests were kept.
+Baseline before this pass: git tag `v1-placeholders`.
+
+| Check | Result |
+| --- | --- |
+| `npm test` (all 11 tests) | PASS on the finished pass |
+| Wall test | PASS. 8 buildings + 494 props (billboards, gantries, signposts and totems included), 5,487 colliders from 7,458 parts, 0 meshes without a collider source; 10,698 walk runs / 1,488,488 steps, 42,808 shots, 1,621 drive runs / 11.7 km. Self-check still fails as it should |
+| Per-building check (`tests/building-check.mjs 1..8`) | All 8 PASS collision and bot navigation |
+| `tests/project-shots.mjs` | PASS. Every building has its sign, at least two screens and a plaque, and shows only its own project's images. The 357 image panels in the district come from the ten allowed project folders only |
+| Performance | 60 fps in all five scenarios at 1440×900 and at 2268×1473 (draw calls rose to about 470–920) |
+| Production build | 25 MB; real-input, edge-cases, smoothness, drive, wall test and project-shots pass against the preview |
+
+Captures: `artifacts/shots/final/<project>-{outside,screen,plaque}.png` (full district) and
+`artifacts/shots/b1..b8-*.png` (each building alone, outside and inside).
+
+Two movement changes were needed to keep the tests green with the new street furniture: stepping up kerbs and
+plinths is now done by the game's own capsule sweeps instead of the physics engine's auto-step (which stepped or
+stalled depending on contact phase), and the wall test only starts probes where the whole capsule fits.

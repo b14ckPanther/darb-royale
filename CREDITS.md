@@ -15,6 +15,28 @@ animation container was written for this game by reading the file format.
 | `public/models/toyota-low.glb` | `corolla-low.glb` | The same car at lower detail, shown when it is more than about 40 m away |
 | `public/models/toyota-interior.glb` | `corolla-interior.glb` | Copied, currently unused |
 
+## Your projects (logos, screenshots and brand colours)
+
+Read from your project folders in `~/Documents/GitHub` and rendered into `public/projects/<id>/` by
+`node scripts/build-project-art.mjs` (the script lists the exact source file for every image). Only images and README
+text were used; no code from those projects is reused.
+
+| Project | Logo / wordmark | Screens shown in the game |
+| --- | --- | --- |
+| Darb City | `Darb-City/apps/web/public/brand/darb-mark-480.webp` | Real: English and Arabic landing pages (`packages/tokens/assets/brand/screens`). Drawn for the game: the identity panel on the tower and the live map in Darb's colours |
+| YellowShifts | `PazShifts/apps/web/public/brand/logomark.png`, wordmark from `MyPortfolio/public/brand/yellowshifts` | Real: schedule builder, hours report, worker home (`MyPortfolio/public/media`) |
+| Darb Kinton | `darb-kinton/brand/exports/svg` | Real brand artwork (`brand/concepts`, `brand/masters`). Drawn from the README: the "devices as orbs" view |
+| Darb Juryoku | `darb-juryoku/brand/exports/svg` | Real: golden-outline overlay, live view, day report (`docs/screenshots`, `docs/screens`) |
+| Darb Ki | `darb-ki/brand/exports/svg` | Real brand artwork. Drawn from the README: the attack globe view; the 3D globe in the bunker |
+| Darb Budokai | `darb-budokai/brand/exports/svg` | Real: world map, battle log, skills, quests (`docs/screenshots/phase-03`) |
+| Darb Capsule | `darb-capsule/brand/exports/svg` | Real brand artwork. Drawn from the README: the home-screen widget view |
+| Darb Genki | `darb-genki/brand/exports/svg` | Real brand artwork. Drawn from the README: the Mesh Map view |
+| Darb Sennin | `darb-sennin/brand/exports/svg` | Real: verdict, boss problem, today, ranks (`docs/screenshots/phase-03`) |
+| Darb Scouter | none in the repo usable as a mark; drawn for the game (radar reticle) | Real: radar and job log (`docs/media`). Drawn from the README: the match-score view |
+
+Signs, plaques, billboards, posters and banners are composed from those logos, the README taglines and the colours in
+`src/config/projects.ts`.
+
 ## Textures — ambientCG (CC0 1.0 Universal, public domain)
 
 All sets are the 1K-JPG downloads, re-encoded to 1024×1024 (`color.jpg`, `normal.jpg` OpenGL, `rough.jpg`).
@@ -39,7 +61,7 @@ Reproduce with `node scripts/fetch-textures.mjs`.
 
 ## Made for this game (no external assets)
 
-- All buildings, props, weapons, loot, bot armor, sky, water, rain, zone wall and effects are generated in code.
+- All buildings, props, street furniture, weapons, loot, bot armor, sky, water, rain, zone wall and effects are generated in code.
 - All sound effects, ambience and music are synthesized at runtime with the Web Audio API (`src/audio/`). No audio files.
 - HUD and menus use system fonts only.
 

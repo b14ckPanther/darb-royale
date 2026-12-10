@@ -128,19 +128,15 @@ export function installTestHooks(game: Game, menus?: any) {
     return s ? { aabb: [s.aabb.min.toArray(), s.aabb.max.toArray()], colliders: s.colliders.length, meta: { parts: s.meta.parts, details: s.meta.details } } : null;
   };
   /** Modules the automated tests need, so they can run against the production build too. */
-  /** A straight, unobstructed stretch of street (tests must not depend on where random props ended up). */
-  const clearLane = (len = 70): { x: number; z: number; len: number } => {
-    const box = new RAPIER.Cuboid(1.5, 0.7, len / 2);
-    for (const x of [-48 - 2.6, -48 + 2.6, 48 - 2.6, 48 + 2.6, -48, 48]) {
-      for (let z = 80; z - len >= -118; z -= 4) {
-        let hit = false;
-        game.physics.world.intersectionsWithShape({ x, y: 1.0, z: z - len / 2 }, { x: 0, y: 0, z: 0, w: 1 }, box, () => { hit = true; return false; }, undefined, FILTER.worldOnly);
-        if (!hit) return { x, z, len };
-      }
-    }
-    return len > 30 ? clearLane(len - 10) : { x: -48, z: 60, len: 0 };
+  const clearLane = (len = 70) => game.clearLane(len);
+  /** Is anything solid (above kerb height) within 0.75 m of a standing point? Used to tell stalls from obstacles. */
+  const obstacleBox = new RAPIER.Cuboid(0.75, 0.55, 0.75);
+  const nearObstacle = (x: number, y: number, z: number) => {
+    let hit = false;
+    game.physics.world.intersectionsWithShape({ x, y: y + 0.85, z }, { x: 0, y: 0, z: 0, w: 1 }, obstacleBox, () => { hit = true; return false; }, undefined, FILTER.worldOnly);
+    return hit;
   };
-  window.__DARB__.api = { makeWeapon, WEAPONS, audio, BUILDING_ROT, FILTER, GROUP, Motor, clearLane };
+  window.__DARB__.api = { makeWeapon, WEAPONS, audio, BUILDING_ROT, FILTER, GROUP, Motor, clearLane, nearObstacle };
   window.__DARB__.runCollisionSuite = async (opts?: any) => {
     const { runCollisionSuite } = await import('./collisionSuite');
     return runCollisionSuite(game, opts);

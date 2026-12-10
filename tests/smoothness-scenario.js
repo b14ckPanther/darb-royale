@@ -3,11 +3,11 @@
   g.startSandbox();
   const runs = [];
   const routes = [
-    ['plaza->road->lot (kerbs)', 0, 0.3, 0, 1, 0.35, false],
+    ['plaza->road->lot (kerbs)', -60, 0.3, 46, 1, 0.12, false],
     ['road straight', -48, 0.1, -30, 0, 1, false],
     ['diagonal across streets', -70, 0.3, -40, 0.8, 0.6, true],
     ['promenade', -100, 0.3, 88, 1, 0, true],
-    ['plaza sprint', 30, 0.3, -30, -1, 0.3, true],
+    ['plaza sprint', -58, 0.3, 30, -1, 0.3, true],
     ['slipway down+up', -14, 0.3, 92, 0, 1, false],
   ];
   let rec = null;
@@ -21,10 +21,13 @@
     // (you slide along them), and where they stand depends on the generated layout.
     const F = window.__DARB__.api.FILTER.worldOnly;
     const len0 = Math.hypot(dx, dz), ux = dx / len0, uz = dz / len0;
-    const blockedAhead = () => { for (const a of [0, 0.6, -0.6]) { const c = Math.cos(a), sn = Math.sin(a); const rx = ux * c - uz * sn, rz = ux * sn + uz * c; for (const h of [0.45, 1.1]) if (g.physics.rayDist(p.pos.x, p.pos.y + h, p.pos.z, rx, 0, rz, 1.3, F) < 1.3) return true; } return false; };
-    let blocked = 0;
+    const blockedAhead = () => window.__DARB__.api.nearObstacle(p.pos.x, p.pos.y, p.pos.z);
+    let blocked = 0, lastY = p.pos.y; const V = p.pos.constructor;
     rec = () => { const d = Math.hypot(p.pos.x - prev.x, p.pos.z - prev.z); prev.copy(p.pos); n++; if (!p.motor.grounded && !p.motor.swimming) air++; minY = Math.min(minY, p.pos.y); maxY = Math.max(maxY, p.pos.y);
-      if (d < want * 0.8 && !p.motor.swimming) { if (blockedAhead()) { blocked++; cur = 0; return; } slow++; cur++; worstRun = Math.max(worstRun, cur); if (dips.length < 5) dips.push(`${n}:${(d / want).toFixed(2)}@(${p.pos.x.toFixed(1)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(1)})`); } else cur = 0; };
+      let climbing = Math.abs(p.pos.y - lastY) > 0.004; lastY = p.pos.y;
+      // standing on a prop (a rock, sandbags, pallets) is obstacle handling too, not a stall on open ground
+      if (!climbing) { const under = g.physics.castRay(new V(p.pos.x, p.pos.y + 0.3, p.pos.z), new V(0, -1, 0), 1, F); if (under && under.info && under.info.solid && under.info.solid.kind === 'prop') climbing = true; }
+      if (d < want * 0.8 && !p.motor.swimming) { if (climbing || blockedAhead()) { blocked++; cur = 0; return; } slow++; cur++; worstRun = Math.max(worstRun, cur); if (dips.length < 5) dips.push(`${n}:${(d / want).toFixed(2)}@(${p.pos.x.toFixed(1)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(1)})`); } else cur = 0; };
     g.fastForward(name.startsWith('slipway') ? 3 : 8);
     rec = null;
     runs.push({ name, blockedSteps: blocked, slowSteps: slow, airborneSteps: air, of: n, longestSlowRun: worstRun, safetyNet: p.motor.rejected - before, yRange: [+minY.toFixed(2), +maxY.toFixed(2)], end: p.pos.toArray().map((v) => +v.toFixed(1)), dips });

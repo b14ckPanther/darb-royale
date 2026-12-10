@@ -4,6 +4,7 @@ import { createPropSets, type PropName } from './props';
 import { buildProject, type BuildingInfo } from './buildings';
 import { ISLAND, LOTS, PLAZA, PROJECT_LOTS, PROMENADE, ROADS_X, ROADS_Z, ROAD_HALF } from './layout';
 import { WORLD } from '../config/tuning';
+import { dressStreets, lampBanners, nearestProject } from './dressing';
 import { Rng } from '../core/math';
 import type { Solid } from '../physics/physics';
 
@@ -73,6 +74,8 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
   }
   // gold kerb accents around the plaza
   const p = PLAZA;
+  // plaza dressing was authored for an 85 x 59 m lot; scale it to whichever lot is the plaza
+  const kx = (p.x1 - p.x0) / 85, kz = (p.z1 - p.z0) / 59;
   for (const [x, z, sx, sz] of [[p.cx, p.z0 + 0.25, p.x1 - p.x0, 0.3], [p.cx, p.z1 - 0.25, p.x1 - p.x0, 0.3], [p.x0 + 0.25, p.cz, 0.3, p.z1 - p.z0], [p.x1 - 0.25, p.cz, 0.3, p.z1 - p.z0]] as const) {
     paint.box('paint_gold', sx, 0.012, sz, x, LOT_TOP + 0.007, z, { solid: false, shadow: false });
   }
@@ -183,6 +186,9 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
     blocked.push({ x0: PLAZA.cx - 5.4, x1: PLAZA.cx + 5.4, z0: PLAZA.cz - 5.4, z1: PLAZA.cz + 5.4 });
   }
 
+  // ------------------------------------------------------------------ street dressing (billboards, gantries, signs)
+  if (only === null) blocked.push(...dressStreets(ctx, lights));
+
   // ------------------------------------------------------------------ props
   const props = createPropSets();
   const queue = new Map<PropName, Placement[]>();
@@ -203,8 +209,10 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
     return inLot(x, z) ? LOT_TOP : 0;
   }
 
-  // Keep the Toyota's parking spot and the lane ahead of it free of street clutter.
-  for (let i = 0; i <= 3; i++) placed.push({ x: CAR_SPAWN.x + i * 4.5, z: CAR_SPAWN.z, r: 3.2 });
+  // The Toyota parks at the building that hosts it (the YellowShifts forecourt); keep that spot free of clutter.
+  const carSpawn = buildings.find((b) => b.carSpawn)?.carSpawn ?? CAR_SPAWN;
+  if (carSpawn === CAR_SPAWN) for (let i = 0; i <= 3; i++) placed.push({ x: CAR_SPAWN.x + i * 4.5, z: CAR_SPAWN.z, r: 3.2 });
+  else placed.push({ x: carSpawn.x, z: carSpawn.z, r: 4.2 });
 
   // Building yard props first (they have authored positions).
   for (const b of buildings) for (const pr of b.props) put(pr.name, pr.at.x, pr.at.z, pr.at.ry ?? 0, 1.0, pr.at.y || undefined, true);
@@ -241,13 +249,13 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
 
   // Plaza: palms, planters, benches, bollards ring.
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    put('palm', p.cx + sx * 34, p.cz + sz * 22, rng.range(0, 6.28), 1.2);
-    put('palm', p.cx + sx * 16, p.cz + sz * 24, rng.range(0, 6.28), 1.2);
-    put('planter', p.cx + sx * 25, p.cz + sz * 12, 0, 1.6);
-    put('planter', p.cx + sx * 10, p.cz + sz * 17, Math.PI / 2, 1.6);
-    put('bench', p.cx + sx * 21, p.cz + sz * 5, sx > 0 ? -Math.PI / 2 : Math.PI / 2, 1.3);
-    put('lamp', p.cx + sx * 39, p.cz + sz * 8, sx > 0 ? Math.PI / 2 : -Math.PI / 2, 0.5);
-    put('lowWall', p.cx + sx * 14, p.cz + sz * 8, sx * sz > 0 ? 0.5 : -0.5, 1.8);
+    put('palm', p.cx + sx * 34 * kx, p.cz + sz * 22 * kz, rng.range(0, 6.28), 1.2);
+    put('palm', p.cx + sx * 16 * kx, p.cz + sz * 24 * kz, rng.range(0, 6.28), 1.2);
+    put('planter', p.cx + sx * 25 * kx, p.cz + sz * 12 * kz, 0, 1.6);
+    put('planter', p.cx + sx * 10 * kx, p.cz + sz * 17 * kz, Math.PI / 2, 1.6);
+    put('bench', p.cx + sx * 21 * kx, p.cz + sz * 5 * kz, sx > 0 ? -Math.PI / 2 : Math.PI / 2, 1.3);
+    put('lamp', p.cx + sx * 39 * kx, p.cz + sz * 8 * kz, sx > 0 ? Math.PI / 2 : -Math.PI / 2, 0.5);
+    put('lowWall', p.cx + sx * 14 * kx, p.cz + sz * 8 * kz, sx * sz > 0 ? 0.5 : -0.5, 1.8);
   }
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
@@ -313,12 +321,20 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
   put('spool', 100, PROMENADE.z1 - 5, 0.4, 1.1);
   put('kiosk', -40, PROMENADE.z0 + 3, 0, 1.8);
   put('kiosk', 30, PROMENADE.z0 + 3, 0, 1.8);
-  put('kiosk', p.cx - 30, p.cz - 24, Math.PI, 1.8);
+  put('kiosk', p.cx - 30 * kx, p.cz - 24 * kz, Math.PI, 1.8);
 
   const coverSolids: Solid[] = [];
   for (const [name, list] of queue) {
     const solids = props[name].place(ctx, list, lights);
     for (const s of solids) if (s.tags.has('cover')) coverSolids.push(s);
+  }
+  if (only === null) lampBanners(ctx, queue.get('lamp') ?? []);
+  // Street lamps take the colour of the project whose lot they stand by, so each block glows in its own colour.
+  const gold = new THREE.Color(0xffc45e), tint = new THREE.Color();
+  for (const l of lights) {
+    if (l.kind !== 'street' || l.color !== 0xffc45e) continue;
+    const pr = nearestProject(l.pos.x, l.pos.z);
+    l.color = tint.copy(gold).lerp(new THREE.Color(pr.accent), 0.62).getHex();
   }
 
   // Street loot: beside cover clusters and scattered in the open.
@@ -339,5 +355,5 @@ export async function buildDistrict(ctx: BuildCtx, seed = 7, only: number | null
   };
   for (let x = -110; x <= 110; x += 11) for (let z = -110; z <= 88; z += 11) tryOpen(x + rng.range(-2, 2), z + rng.range(-2, 2));
 
-  return { buildings, lights, loot, props, openPoints, carSpawn: CAR_SPAWN, ground, coverSolids };
+  return { buildings, lights, loot, props, openPoints, carSpawn, ground, coverSolids };
 }

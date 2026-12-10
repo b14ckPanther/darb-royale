@@ -1,7 +1,7 @@
 # Darb Royale
 
 A single-player battle royale for the browser, set on Darb Island at night. Drop in unarmed, loot energy weapons from
-your project buildings, and outlast twelve rivals while a wall of gold light closes on one of the projects.
+your eight project buildings, and outlast twelve rivals while a wall of gold light closes on one of them.
 
 Built with three.js, the Rapier physics engine, TypeScript and Vite. All sound is synthesized at runtime.
 
@@ -39,10 +39,15 @@ Y or RB next weapon, L3 sprint, R3 view, D-pad down mend gel, Start pause. In th
 
 ## Make it yours
 
-- **Project names:** edit `src/config/projects.ts`. Each entry is one building; the name appears on its lit sign, the
-  start screen, the minimap captions and the zone announcements.
-- **Buildings:** one file per project in `src/world/buildings/p1.ts` … `p8.ts`. `docs/building-brief.md` explains the
+- **Projects:** `src/config/projects.ts` is the single place for each project's name, tagline, plaque text, role,
+  "in progress" line, brand colours, street name, cache and image paths. It feeds the lit signs, interior screens and
+  plaques, billboards, banners, street names, accent lighting, minimap, announcements, kill feed and caches.
+- **Project images:** `node scripts/build-project-art.mjs` rebuilds everything in `public/projects/` from the logos
+  and screenshots in your project folders (the source file for every image is listed at the top of the script).
+  Run it after changing text or colours in the config, or to swap in new screenshots.
+- **Buildings:** one file per project in `src/world/buildings/<project id>.ts`. `docs/building-brief.md` explains the
   building kit; `node tests/building-check.mjs 3` tests one building on its own and takes screenshots of it.
+- **Street dressing:** billboards, street-name gantries and signs, the plaza's walk of projects: `src/world/dressing.ts`.
 - **Tuning:** movement and camera in `src/config/tuning.ts`, weapons in `src/game/weapons.ts`, zone stages in
   `src/game/zone.ts`, the Toyota in `src/entities/vehicle.ts` (`CAR`).
 - **Settings in the menu:** graphics quality, rival difficulty, look sensitivity, volume, music, invert Y, FPS counter.

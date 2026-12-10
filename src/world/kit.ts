@@ -115,12 +115,64 @@ export function boxProjectUV(g: THREE.BufferGeometry, tile: number) {
   uv.needsUpdate = true;
 }
 
+/**
+ * Triangulating a profile with collinear corners (a stair sawtooth, a wall with a redundant point) yields zero-area
+ * triangles, and three.js gives those a zero-length normal. They are invisible until MSAA catches one as a sliver:
+ * the shader then normalises a zero vector, the pixel becomes NaN, and the bloom blur spreads that one pixel into a
+ * black block for a frame. Such triangles keep their place (removing them would open T-junctions) but take the normal
+ * of the face they lie in. Returns how many vertices were repaired.
+ */
+export function repairDegenerateNormals(g: THREE.BufferGeometry): number {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const nor = g.getAttribute('normal') as THREE.BufferAttribute;
+  if (!pos || !nor) return 0;
+  const isBad = (i: number) => { const l = Math.hypot(nor.getX(i), nor.getY(i), nor.getZ(i)); return !(l > 1e-6); };
+  let any = false;
+  for (let i = 0; i < nor.count && !any; i++) any = isBad(i);
+  if (!any) return 0;
+  const idx = g.index;
+  const at = (i: number) => (idx ? idx.getX(i) : i);
+  const count = idx ? idx.count : pos.count;
+  const key = (i: number) => `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+  const edgeKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const byEdge = new Map<string, THREE.Vector3>();
+  const byVertex = new Map<string, THREE.Vector3>();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const bad: number[] = [];
+  for (let t = 0; t < count; t += 3) {
+    const ia = at(t), ib = at(t + 1), ic = at(t + 2);
+    a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
+    const n = b.clone().sub(a).cross(c.sub(a));
+    const twiceArea = n.length();
+    if (isBad(ia) || isBad(ib) || isBad(ic) || !(twiceArea > 1e-9)) { bad.push(t); continue; }
+    n.divideScalar(twiceArea);
+    const ka = key(ia), kb = key(ib), kc = key(ic);
+    for (const e of [edgeKey(ka, kb), edgeKey(kb, kc), edgeKey(kc, ka)]) if (!byEdge.has(e)) byEdge.set(e, n);
+    for (const k of [ka, kb, kc]) if (!byVertex.has(k)) byVertex.set(k, n);
+  }
+  let fixed = 0;
+  for (const t of bad) {
+    const ids = [at(t), at(t + 1), at(t + 2)];
+    const ks = ids.map(key);
+    const n = byEdge.get(edgeKey(ks[0], ks[1])) ?? byEdge.get(edgeKey(ks[1], ks[2])) ?? byEdge.get(edgeKey(ks[2], ks[0]))
+      ?? byVertex.get(ks[0]) ?? byVertex.get(ks[1]) ?? byVertex.get(ks[2]);
+    for (const i of ids) {
+      if (!isBad(i)) continue;
+      if (n) nor.setXYZ(i, n.x, n.y, n.z); else nor.setXYZ(i, 0, 1, 0);
+      fixed++;
+    }
+  }
+  if (fixed) nor.needsUpdate = true;
+  return fixed;
+}
+
 /** Normalises a geometry so it can be merged with others (indexed, position+normal+uv only). */
 function normalise(g: THREE.BufferGeometry): THREE.BufferGeometry {
   for (const name of Object.keys(g.attributes)) {
     if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
   }
   if (!g.getAttribute('normal')) g.computeVertexNormals();
+  repairDegenerateNormals(g);
   if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
   if (!g.index) {
     const n = g.getAttribute('position').count;

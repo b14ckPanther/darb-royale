@@ -12,6 +12,7 @@ const tests = [
   ['real mouse + keyboard match loop', 'tests/real-input.mjs', []],
   ['edge cases (restart, car deaths, double KO, pause)', 'tests/edge-cases.mjs', []],
   ['autoplayer full matches', 'tests/autoplay.mjs', ['3', '5']],
+  ['flicker (black patches / NaN pixels in recorded frames)', 'tests/flicker-test.mjs', []],
   ['performance (60 fps, live match)', 'tests/perf-test.mjs', ['high']],
 ];
 const only = process.argv[2];
