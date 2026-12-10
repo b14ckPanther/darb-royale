@@ -4,13 +4,11 @@ Darb Royale is an original game. No names, logos, maps, characters or code from 
 
 ## Your own assets (copied from `~/Documents/GitHub/MyPortfolio/public/media/models`)
 
-Only model and animation files were copied. No code from that project was copied or reused; the loader for the
-animation container was written for this game by reading the file format.
+Only model files were copied. No code from that project was copied or reused.
 
 | File in this repo | Copied from | Used for |
 | --- | --- | --- |
 | `public/models/character.glb` | `owner.glb` | Player character (and the body under the bots' armor) |
-| `public/models/character-anims.bin` | `visitor-anims.bin` | Character animation clips (walk, run, jump, fall, swim, sit, idle) |
 | `public/models/toyota-high.glb` | `corolla-high.glb` | The drivable Toyota |
 | `public/models/toyota-low.glb` | `corolla-low.glb` | The same car at lower detail, shown when it is more than about 40 m away |
 | `public/models/toyota-interior.glb` | `corolla-interior.glb` | Copied, currently unused |
@@ -36,6 +34,40 @@ text were used; no code from those projects is reused.
 
 Signs, plaques, billboards, posters and banners are composed from those logos, the README taglines and the colours in
 `src/config/projects.ts`.
+
+`visitor-anims.bin` (your character's own animation file) was used until pass 3 and has been removed from this repo:
+it has no crouch, aim, rifle or reload clips. The character is now animated by the set below.
+
+## Character animation — Mesh2Motion human animations (CC0 1.0 Universal, public domain)
+
+- Author: Scott Petrovic / Mesh2Motion — https://mesh2motion.org/ — https://github.com/scottpetrovic/mesh2motion-app
+  (commit `5d6918ef67203e68c661b3e32e8e8f227bfd953e`, folder `static/assets/human/animations/`). The site notes that
+  many of its human animations come from Quaternius' Universal Animation Library, which is also CC0.
+- Licence, quoted from the repository's `LICENSE-CC0.MD` (copied to `tools/anim-src/mesh2motion/LICENSE-CC0.md`):
+  "All 3d models, blend files, rigs, animations — CC0 1.0 Universal. By marking the work with a CC0 public domain
+  dedication, the creator is giving up their copyright and allowing reusers to distribute, remix, adapt, and build
+  upon the material in any medium or format, even for commercial purposes."
+- Stride lengths come from the root-motion versions of the same clips in Quaternius' Universal Animation Library
+  (CC0, https://quaternius.com/packs/universalanimationlibrary.html): walk 1.3 m, jog 5.0 m, sprint 5.5 m, crouch 1.5 m
+  per loop, then corrected for this character's leg proportions.
+- The 16 source clips used are in `tools/anim-src/mesh2motion/`. `scripts/bake-anims.mjs` retargets them onto this
+  character's skeleton and writes `public/models/shooter-anims.bin`; `src/entities/danm.ts` loads that file.
+
+| Clip in the game | Source file | Used for |
+| --- | --- | --- |
+| `idle`, `walk`, `run`, `sprint` | `idle-a`, `walk`, `jog`, `sprint` | Unarmed standing and locomotion; legs in every armed state |
+| `crouchIdle`, `crouchWalk` | `crouch-idle`, `crouch-walk` | Crouch and crouch-walk (replaces the hand-made crouch pose) |
+| `air`, `fall` | `jump-air`, `freefall` | Jumping / falling, and the drop at the start of a match |
+| `rifleIdle`, `rifleWalk`, `rifleRun` | `rifle-idle`, `rifle-walk`, `rifle-run` | Upper body while carrying a weapon |
+| `rifleFire` (first frame) | `rifle-fire` | Shouldered aiming pose |
+| `rifleReload` | `rifle-reload` | Reload (the left hand's magazine change is done with IK on the weapon model) |
+| `swim`, `tread` | `swim-fwd`, `swim-idle` | Swimming |
+| `drive` | `driving` | Seated in the Toyota |
+
+Not available as CC0 anywhere I could find, and therefore done in code: run-speed strafing and back-pedalling (the
+legs run along the direction of travel, or step backwards, while the torso turns to the aim), aim-up / aim-down poses
+(the spine pitches and the barrel is lined up with the camera), and crouching with a rifle (crouch legs under the
+rifle upper body).
 
 ## Textures — ambientCG (CC0 1.0 Universal, public domain)
 

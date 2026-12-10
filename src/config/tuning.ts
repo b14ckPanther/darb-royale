@@ -8,7 +8,7 @@ export const MOVE = {
   walk: 2.6, // aiming / deliberate
   run: 5.0, // default jog
   sprint: 7.4,
-  crouch: 2.3,
+  crouch: 1.5, // a crouch-walk stride is 1.43 m; 1.5 m/s gives a natural ~1 s cycle (2.3 m/s needed a frantic 0.6 s)
   swim: 2.8,
   accelGround: 52,
   decelGround: 44,
