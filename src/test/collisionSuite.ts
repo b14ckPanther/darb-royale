@@ -337,12 +337,16 @@ export async function runCollisionSuite(game: Game, opts: SuiteOptions = {}) {
       });
       walkers[i].motor.teleport(0, 300 + i * 3, 0);
     }
-    const shrunkStand = new RAPIER.Capsule(MOVE.standHeight / 2 - MOVE.radius, MOVE.radius - 0.07);
-    const shrunkCrouch = new RAPIER.Capsule(MOVE.crouchHeight / 2 - MOVE.radius, MOVE.radius - 0.07);
+    // Penetration probe: the capsule shrunk by the same 7 cm all round (sides and head), lifted clear of the floor.
+    const shrunkStand = new RAPIER.Capsule(MOVE.standHeight / 2 - MOVE.radius - 0.025, MOVE.radius - 0.07);
+    const shrunkCrouch = new RAPIER.Capsule(MOVE.crouchHeight / 2 - MOVE.radius - 0.025, MOVE.radius - 0.07);
     const testerFilter = groups(GROUP.TESTER, GROUP.WORLD | GROUP.WATER | GROUP.BOUNDARY);
+    // A start point is only valid when the FULL capsule fits there (a probe dropped into palm fronds or between
+    // parts that overlap it would start out penetrating, which says nothing about walking through walls).
+    const fullStand = new RAPIER.Capsule(MOVE.standHeight / 2 - MOVE.radius, MOVE.radius);
     const freeAt = (x: number, y: number, z: number) => {
       let hit = false;
-      world.intersectionsWithShape({ x, y: y + MOVE.standHeight / 2 + 0.05, z }, UNIT_Q, shrunkStand, () => { hit = true; return false; }, undefined, testerFilter);
+      world.intersectionsWithShape({ x, y: y + MOVE.standHeight / 2 + 0.035, z }, UNIT_Q, fullStand, () => { hit = true; return false; }, undefined, testerFilter);
       return !hit;
     };
 
@@ -463,7 +467,7 @@ export async function runCollisionSuite(game: Game, opts: SuiteOptions = {}) {
           if (dv < len) { fail('walk-through-visible', w.solid!.name, `${w.label}: walked through a visible surface near (${m.pos.x.toFixed(2)},${m.pos.y.toFixed(2)},${m.pos.z.toFixed(2)})`); w.failed = true; }
         }
         let inside = false;
-        world.intersectionsWithShape({ x: m.pos.x, y: m.pos.y + h / 2 + 0.05, z: m.pos.z }, UNIT_Q, m.crouched ? shrunkCrouch : shrunkStand, () => { inside = true; return false; }, undefined, testerFilter);
+        world.intersectionsWithShape({ x: m.pos.x, y: m.pos.y + h / 2 + 0.025, z: m.pos.z }, UNIT_Q, m.crouched ? shrunkCrouch : shrunkStand, () => { inside = true; return false; }, undefined, testerFilter);
         if (inside) { fail('walk-penetration', w.solid!.name, `${w.label}: capsule overlaps a collider at (${m.pos.x.toFixed(2)},${m.pos.y.toFixed(2)},${m.pos.z.toFixed(2)}) step ${w.steps} prev (${w.prev.x.toFixed(2)},${w.prev.y.toFixed(2)},${w.prev.z.toFixed(2)}) crouched=${m.crouched} grounded=${m.grounded} h=${m.height}`); w.failed = true; }
         w.moved += Math.hypot(m.pos.x - w.prev.x, m.pos.z - w.prev.z);
         if (w.failed || w.steps >= w.maxSteps) {
