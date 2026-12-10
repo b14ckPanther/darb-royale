@@ -8,6 +8,9 @@ const boot = document.getElementById('boot')!;
 const fill = document.getElementById('boot-fill')!;
 const note = document.getElementById('boot-note')!;
 const params = new URLSearchParams(location.search);
+// The animation lab lives at /lab. Assets are loaded with relative URLs, so the path must not end in a slash.
+if (/\/lab\/$/.test(location.pathname)) location.replace(location.pathname.replace(/\/$/, '') + location.search);
+const isLab = /\/lab$/.test(location.pathname) || params.has('lab');
 
 // Test hooks exist from the first moment of page load; each call waits for the game to finish booting.
 let hooksReady!: (h: any) => void;
@@ -56,10 +59,10 @@ async function main() {
     else if (hadLock && !game.input.script) pause();
   };
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyP' && !game.paused) pause();
+    if (e.code === 'KeyP' && !game.paused && !isLab) pause();
     else if ((e.code === 'KeyP' || e.code === 'Escape') && menus.visible === 'pause') menus.onResume?.();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !isLab) pause(); });
   const unlock = () => { void audio.unlock(); };
   window.addEventListener('pointerdown', unlock);
   window.addEventListener('keydown', unlock);
@@ -69,7 +72,12 @@ async function main() {
   const { installTestHooks } = await import('./test/hooks');
   installTestHooks(game, menus);
   hooksReady(window.__DARB__.hooks);
-  if (params.has('sandbox')) { game.startSandbox(); game.start(); }
+  if (isLab) {
+    const { startLab } = await import('./lab/lab');
+    window.__DARB__.lab = startLab(game);
+    document.title = 'Animation lab · Darb Royale';
+    if (!params.has('test')) game.start();
+  } else if (params.has('sandbox')) { game.startSandbox(); game.start(); }
   else if (!params.has('test')) {
     game.match.showMenu();
     menus.show('start');

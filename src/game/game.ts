@@ -92,6 +92,8 @@ export class Game {
   private last = 0;
   /** Simulate without drawing (fast-forward in automated tests). */
   skipRender = false;
+  /** Playback speed of the real-time loop (the animation lab's slow motion; 0 = paused). */
+  timeScale = 1;
   private running = false;
   private aiming = false;
   private interactTarget: { kind: 'loot'; drop: LootDrop } | { kind: 'cache'; cache: Cache } | { kind: 'vehicle' } | null = null;
@@ -284,7 +286,7 @@ export class Game {
       requestAnimationFrame(loop);
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
-      this.frame(dt);
+      if (this.timeScale > 0) this.frame(dt * this.timeScale);
     };
     requestAnimationFrame(loop);
   }

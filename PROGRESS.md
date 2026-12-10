@@ -200,3 +200,20 @@ One commit per problem. Verification by frame sequences, not stills; `/lab` page
   `--off=bloom,msaa,...` switches features off for bisecting; `--save` keeps every frame.
 - A dark pillar sliding past the third-person camera in one frame makes a ~40 px black strip; that is real geometry
   and the test's minimum block size (80 px of 960) is set above it on purpose.
+
+### 2. Weapon not attached to the hands — FIXED
+- Cause: the weapon model lived in world space and was placed from the CHEST every frame; the arms were then posed
+  towards it. Nothing tied it to a hand, so it floated rigidly in front of the torso whatever the arms did.
+- Now: `CharacterRig.weaponMount` is a child of the `HandR` bone (seated so the grip sits in the palm, using the
+  rig's own `extras.rig.grip` point). `poseWeapon` (1) works out the wanted weapon pose, (2) steers the right hand
+  there with two-bone IK — the weapon follows the hand because it is its child, (3) puts the left palm on the weapon's
+  fore-end with two-bone IK. `reachAssist` slides a shoulder forward when a target is beyond arm's length (this rig has
+  no clavicles); without it the left hand was up to 28 cm short in first person.
+- `tests/weapon-attach-test.mjs` (in `npm test`): idle, walk, run, sprint, crouch, crouch-walk, jump, aim, aim-walk,
+  reload × third/first person, 100 frames each, measured from the bones: parent is HandR, palm-to-grip < 2 mm,
+  left palm-to-fore-end < 30 mm, first-person barrel within 1.5° of the crosshair.
+- `/lab` (animation lab): `src/lab/lab.ts`. The real game runs on a lit, gridded floor at x=600 (outside the district):
+  state buttons, weapon picker, move direction, slow motion / pause / frame step, orbit and first-person camera, aim
+  pitch, Toyota patterns. Scriptable for tests through `window.__DARB__.lab` (`setState`, `setWeapon`, `setView`, ...).
+  `tests/filmstrip.mjs` records consecutive frames of any scripted scene into one contact sheet (`artifacts/strips/`).
+- Seen while verifying, for problem 3: first-person + crouch-walk shows the inside of the collar (hand-made crouch pose).
