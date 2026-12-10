@@ -14,6 +14,10 @@ npm run dev        # http://127.0.0.1:5188
 
 Production build: `npm run build`, then `npm run preview` (http://127.0.0.1:4188).
 
+**Animation lab:** http://127.0.0.1:5188/lab — the real character, weapons and Toyota on a flat, lit floor, with a
+button for every movement state (with and without a weapon), slow motion and frame-by-frame stepping, orbit and
+first-person cameras, an aim-pitch slider and driving patterns for the car. Use it to judge animation and wheels.
+
 ## Controls
 
 | Input | Action |
@@ -74,9 +78,15 @@ npm run test:walls   # walks, drives and shoots into every building and prop; fa
 | `tests/gamepad-test.mjs` | A simulated standard gamepad drives movement, combat and the car. |
 | `tests/audio-test.mjs` | Audio context runs, every bus carries signal, nothing clips, each event category triggers its sound. |
 | `tests/replay-test.mjs` | The final-elimination replay plays and hands over to the results screen. |
+| `tests/death-cam-test.mjs` | Death view and replay, every frame, for three deaths (on foot, car destroyed first, killed while driving): a seated body is always in a visible car, a body on foot is always on the ground, the replay is the player's own death. |
+| `tests/weapon-attach-test.mjs` | In every state and both views: the weapon is a child of the right-hand bone, the left hand stays on it, the barrel follows the aim. |
+| `tests/animation-test.mjs` | Planted feet do not slide (14 moving cases) and state changes blend without pops. `--calibrate` measures clip stride lengths. |
+| `tests/wheels-test.mjs` | All four Toyota wheels show a tyre and an alloy, and each one rolls, steers and rides with its own physics wheel. |
+| `tests/flicker-test.mjs` | Records 2,160 consecutive frames at retina resolution and fails on sudden black blocks, NaN pixels in the HDR buffer, or zero-length normals in any mesh. `--off=bloom,msaa,…` bisects a cause. |
+| `tests/filmstrip.mjs` | Not a test: records consecutive frames of any scripted scene into one contact sheet (`artifacts/strips/`). |
 | `tests/perf-test.mjs` | Frame pacing during a live match at 1440×900 and at a MacBook retina canvas. `--uncapped` shows headroom. |
 
 ## Assets
 
-See `CREDITS.md`. The character and the Toyota are your own models; textures are CC0 from ambientCG; everything else
+See `CREDITS.md`. Character animation is the CC0 Mesh2Motion set, retargeted by `scripts/bake-anims.mjs`. The character and the Toyota are your own models; textures are CC0 from ambientCG; everything else
 is generated in code.
