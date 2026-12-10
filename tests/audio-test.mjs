@@ -31,12 +31,12 @@ const res = await page.evaluate(async () => {
   // play: give a weapon, fire, reload, heal, footsteps, zone, car
   const { makeWeapon } = window.__DARB__.api;
   const p = g.player;
-  p.giveWeapon(makeWeapon('carbine')); p.addAmmo('cell', 90); p.heals = 2;
+  p.giveWeapon(makeWeapon('carbine')); p.addAmmo('cell', 90); p.giveItem('bandage', 2);
   g.input.script = { moveY: 1, sprint: true }; await listen(1200);
   g.input.script = { fire: true, firePressed: true }; await listen(900);
   const sfxAfterFire = peaks.sfx;
   g.input.script = {}; g.input.scriptOnce = { reloadPressed: true }; await listen(2300);
-  g.combat.damage(p, 1, null, { cause: 'weapon' }); p.hp = 40; g.input.scriptOnce = { healPressed: true }; await listen(2700);
+  g.combat.damage(p, 1, null, { cause: 'weapon' }); p.hp = 40; g.input.scriptOnce = { use: 1 }; await listen(2700); // a bandage: 2.0 s
   g.input.scriptOnce = { jumpPressed: true }; await listen(900);
   // elimination feedback
   const foe = g.match.bots.find((b) => b.alive); foe.teleport(p.pos.x + 4, p.pos.y + 0.2, p.pos.z, 0);
@@ -64,7 +64,7 @@ else {
   if (res.state !== 'running') bad.push(`AudioContext is ${res.state}`);
   for (const k of ['sfx', 'music', 'ambience', 'master']) if (!(res.rms[k] > 0.0005)) bad.push(`${k} bus is silent`);
   if (res.peaks.master > 1.0) bad.push(`master clips (peak ${res.peaks.master})`);
-  for (const need of ['step', 'carbine_fire', 'reload_start', 'reload_end', 'heal_start', 'heal_done', 'jump', 'land', 'dissolve', 'kill_confirm', 'hit_marker', 'car_door', 'zone_warning', 'zone_shrink', 'match_start', 'drop_land', 'pickup_weapon'])
+  for (const need of ['step', 'carbine_fire', 'reload_start', 'reload_end', 'heal_start', 'use_bandage', 'heal_done', 'jump', 'land', 'dissolve', 'kill_confirm', 'hit_marker', 'car_door', 'zone_warning', 'zone_shrink', 'match_start', 'drop_land', 'pickup_weapon'])
     if (!res.played[need] && need !== 'pickup_weapon' && need !== 'hit_marker') bad.push(`"${need}" never played`);
 }
 if (errors.length) bad.push('browser errors: ' + errors.slice(0, 3).join(' | '));

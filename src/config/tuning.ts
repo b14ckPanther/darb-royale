@@ -48,3 +48,19 @@ export const CAMERA = {
   pitchMin: -1.35,
   pitchMax: 1.3,
 } as const;
+
+/** Backpacks and healing items (Part B). Capacity is in carry units; weapons and worn armor weigh nothing. */
+export const ITEMS = {
+  /** Carry units by backpack level: none, level 1, level 2, level 3. */
+  capacity: [60, 100, 150, 210],
+  /** Carry units per round of ammunition / per healing item. */
+  weight: { cell: 0.2, shell: 1, core: 1.5, rocket: 4, bandage: 3, aid: 8, med: 14 },
+  /** Healing rules: seconds to use, health restored per use, and the health the item cannot heal above. */
+  heal: {
+    bandage: { time: 2.0, amount: 15, cap: 75 },
+    aid: { time: 4.5, amount: 100, cap: 75 },
+    med: { time: 7.0, amount: 100, cap: 100 },
+  },
+  /** Movement speed multiplier while an item is being used. */
+  useMoveScale: 0.55,
+} as const;

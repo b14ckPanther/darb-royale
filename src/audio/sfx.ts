@@ -379,21 +379,103 @@ const RECIPES: Record<SfxName, Recipe> = {
     v.tone('sine', 2480, 2480, 0.1, 0.22, 0.08, 0.005);
     v.burst('white', 0, 0.12, 0.09, 'bandpass', 3000, 7000, 2, 0.03);
   },
-  pickup_heal(v) {
-    v.reverb = 0.25;
-    v.tone('sine', 698.46, 698.46, 0, 0.16, 0.22, 0.012);
-    v.tone('triangle', 349.23, 349.23, 0, 0.14, 0.11, 0.012);
-    v.tone('sine', 880, 880, 0.1, 0.26, 0.23, 0.012);
-    v.tone('triangle', 440, 440, 0.1, 0.2, 0.11, 0.012);
+  // ---- backpacks and healing items
+  /** Bandage: a soft cloth pat and one small note. */
+  pickup_bandage(v) {
+    v.reverb = 0.15;
+    v.burst('pink', 0, 0.09, 0.2, 'bandpass', 1500, 700, 0.9, 0.006);
+    v.burst('white', 0.02, 0.05, 0.05, 'highpass', 5200, 5200, 0.7, 0.004);
+    v.tone('sine', 783.99, 783.99, 0.02, 0.14, 0.15, 0.01);
+    v.tone('triangle', 392, 392, 0.02, 0.1, 0.06, 0.01);
   },
+  /** First aid kit: a zip of the soft case and two rising notes. */
+  pickup_aid(v) {
+    v.reverb = 0.25;
+    crackle(v, 'white', 'bandpass', 3400, 2.2, 0, 0.11, 13, 0.16, 0.006);
+    v.tone('sine', 150, 100, 0, 0.05, 0.14);
+    v.tone('sine', 698.46, 698.46, 0.05, 0.16, 0.2, 0.012);
+    v.tone('triangle', 349.23, 349.23, 0.05, 0.14, 0.09, 0.012);
+    v.tone('sine', 880, 880, 0.15, 0.26, 0.2, 0.012);
+    v.tone('triangle', 440, 440, 0.15, 0.2, 0.09, 0.012);
+  },
+  /** Med kit: hard-case latch, then a bright three-note bell (the rare one). */
+  pickup_med(v) {
+    v.reverb = 0.45;
+    v.burst('white', 0, 0.018, 0.26, 'bandpass', 2300, 1500, 2.6);
+    v.tone('sine', 130, 80, 0, 0.08, 0.26);
+    v.bell(587.33, 0.05, 0.5, 0.13);
+    v.bell(880, 0.14, 0.55, 0.13);
+    v.bell(1174.66, 0.23, 0.8, 0.15);
+    v.burst('white', 0.05, 0.3, 0.05, 'highpass', 6000, 9000, 0.7, 0.08);
+  },
+  /** Backpack: canvas thump, strap pull, two buckles. */
+  pickup_pack(v) {
+    v.reverb = 0.2;
+    v.tone('sine', 120, 62, 0, 0.14, 0.4, 0.004);
+    v.burst('pink', 0, 0.16, 0.3, 'lowpass', 1300, 380, 0.7, 0.004);
+    v.burst('pink', 0.09, 0.2, 0.13, 'bandpass', 900, 2600, 1.4, 0.07);
+    v.burst('white', 0.2, 0.012, 0.18, 'bandpass', 3100, 2500, 3);
+    v.burst('white', 0.29, 0.012, 0.2, 'bandpass', 3600, 2900, 3);
+    v.tone('sine', 523.25, 523.25, 0.2, 0.16, 0.1, 0.008);
+    v.tone('sine', 783.99, 783.99, 0.29, 0.22, 0.12, 0.008);
+  },
+  /** Something put down on purpose. */
+  item_drop(v) {
+    v.burst('pink', 0, 0.12, 0.26, 'lowpass', 1100, 320, 0.7, 0.004);
+    v.tone('sine', 190, 95, 0, 0.09, 0.2);
+    v.tone('sine', 660, 440, 0.01, 0.08, 0.06, 0.004);
+  },
+  /** Pickup or use refused: two short falling blips. */
+  pack_full(v) {
+    v.tone('triangle', 330, 311, 0, 0.07, 0.15, 0.004);
+    v.tone('triangle', 247, 233, 0.09, 0.1, 0.15, 0.004);
+    v.burst('pink', 0, 0.05, 0.05, 'lowpass', 700, 400, 0.7);
+  },
+  /** A use begins: the item comes out (rustle) under a soft rising hum. */
   heal_start(v) {
     v.reverb = 0.2;
+    v.rolloff = 1.6;
     const tr = v.gain(0.8);
     v.osc('sine', 9, 0, 0.5, v.gain(0.2, tr.gain));
     const lp = v.filter('lowpass', 1800 * v.p, 0.7, tr);
-    v.swell('sine', 220, 440, 0, 0.42, 0.16, 0.2, 0.12, lp);
-    v.swell('triangle', 330, 660, 0, 0.42, 0.09, 0.25, 0.1, lp);
-    v.burst('pink', 0, 0.4, 0.05, 'bandpass', 800, 2400, 1.5, 0.2);
+    v.swell('sine', 220, 330, 0, 0.36, 0.12, 0.16, 0.12, lp);
+    v.swell('triangle', 330, 495, 0, 0.36, 0.06, 0.2, 0.1, lp);
+    v.burst('pink', 0, 0.22, 0.12, 'bandpass', 1100, 2600, 1.2, 0.05);
+  },
+  /** One wrap of gauze round the arm: a cloth swish pulled tight. */
+  use_bandage(v) {
+    v.p *= rnd(0.93, 1.07);
+    v.rolloff = 1.6;
+    v.burst('pink', 0, 0.3, 0.17, 'bandpass', 900, 2700, 1.1, 0.12);
+    v.burst('white', 0.05, 0.22, 0.045, 'highpass', 4200, 6500, 0.7, 0.1);
+    v.tone('sine', 170, 120, 0.27, 0.06, 0.09, 0.004);
+  },
+  /** One dab from the open kit: a small spray and a soft chime. */
+  use_aid(v) {
+    v.p *= rnd(0.96, 1.04);
+    v.reverb = 0.2;
+    v.rolloff = 1.6;
+    v.burst('white', 0, 0.2, 0.1, 'highpass', 5200, 7800, 0.7, 0.03);
+    v.burst('pink', 0.02, 0.1, 0.08, 'bandpass', 1300, 900, 1.4, 0.01);
+    v.tone('sine', 659.25, 659.25, 0.12, 0.2, 0.07, 0.02);
+    v.tone('sine', 987.77, 987.77, 0.2, 0.22, 0.05, 0.02);
+  },
+  /** One pump of the med kit's charge vial: a low pressurised swell and a hiss. */
+  use_med(v) {
+    v.reverb = 0.3;
+    v.rolloff = 1.6;
+    const lp = v.filter('lowpass', 1200 * v.p, 0.8);
+    v.swell('sine', 110, 165, 0, 0.9, 0.14, 0.45, 0.3, lp);
+    v.swell('triangle', 220, 330, 0, 0.9, 0.06, 0.5, 0.3, lp);
+    v.burst('white', 0.5, 0.4, 0.07, 'highpass', 3600, 7000, 0.7, 0.12);
+    v.tone('sine', 880, 880, 0.82, 0.2, 0.05, 0.01);
+  },
+  /** A use broken off: the hum drops away. */
+  use_cancel(v) {
+    v.rolloff = 1.6;
+    v.tone('sine', 392, 196, 0, 0.16, 0.14, 0.004);
+    v.tone('triangle', 294, 147, 0.02, 0.16, 0.07, 0.004);
+    v.burst('pink', 0, 0.1, 0.1, 'bandpass', 1500, 500, 1, 0.004);
   },
   heal_done(v) {
     v.reverb = 0.5;

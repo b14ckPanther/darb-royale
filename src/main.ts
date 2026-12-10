@@ -56,7 +56,7 @@ async function main() {
   let hadLock = false;
   game.input.onLockChange = (locked) => {
     if (locked) hadLock = true;
-    else if (hadLock && !game.input.script) pause();
+    else if (hadLock && !game.input.script && !game.inventoryOpen) pause(); // the inventory releases the mouse on purpose
   };
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP' && !game.paused && !isLab) pause();
@@ -66,7 +66,12 @@ async function main() {
   const unlock = () => { void audio.unlock(); };
   window.addEventListener('pointerdown', unlock);
   window.addEventListener('keydown', unlock);
-  canvas.addEventListener('click', () => { if (!menus.visible && (game.phase === 'play' || game.phase === 'drop')) game.input.requestLock(); });
+  // a click on the game closes the inventory (if it is up) and takes the mouse back
+  canvas.addEventListener('click', () => {
+    if (menus.visible || (game.phase !== 'play' && game.phase !== 'drop')) return;
+    if (game.inventoryOpen) game.setInventory(false);
+    else game.input.requestLock();
+  });
 
   boot.classList.add('done');
   const { installTestHooks } = await import('./test/hooks');

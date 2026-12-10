@@ -100,7 +100,8 @@ Reproduce with `node scripts/fetch-textures.mjs`.
 
 ## Made for this game (no external assets)
 
-- All buildings, props, street furniture, weapons, loot, bot armor, sky, water, rain, zone wall and effects are generated in code.
+- All buildings, props, street furniture, weapons, loot, backpacks, healing items (models and icons), bot armor, sky,
+  water, rain, zone wall and effects are generated in code.
 - All sound effects, ambience and music are synthesized at runtime with the Web Audio API (`src/audio/`). No audio files.
 - HUD and menus use system fonts only.
 

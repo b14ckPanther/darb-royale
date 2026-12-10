@@ -45,6 +45,8 @@ export class Lab {
   focus: 'character' | 'car' = 'character';
   view: 'orbit' | 'first-person' = 'orbit';
   aimPitch = 0;
+  /** Backpack level worn (0 = none). */
+  pack = 0;
   // orbit camera (radians / metres), looking at the focus
   orbitYaw = 2.35;
   orbitPitch = 0.22;
@@ -154,6 +156,7 @@ export class Lab {
     p.resetLoadout();
     if (id) { p.giveWeapon(makeWeapon(id)); p.addAmmo(WEAPONS[id].ammoType, 400); }
     if (!id && STATES.find((x) => x.id === this.state)?.armedOnly) this.state = 'idle';
+    p.setPack(this.pack);
     this.apply();
   }
 
@@ -163,6 +166,26 @@ export class Lab {
   setFocus(f: 'character' | 'car') { this.focus = f; if (f === 'car') this.orbitDist = Math.max(this.orbitDist, 7); else this.orbitDist = Math.min(this.orbitDist, 5); this.apply(); }
   setView(v: 'orbit' | 'first-person') { this.view = v; this.apply(); }
   setAimPitch(deg: number) { this.aimPitch = (deg * Math.PI) / 180; this.apply(); }
+  /** Wear a backpack (0 = none, 1-3 = level). */
+  setPack(level: number) {
+    this.pack = level;
+    this.g.player.setPack(level);
+    this.apply();
+  }
+
+  /** Start using a healing item (null = cancel). Health is lowered first so that the item has something to do. */
+  useItem(id: 'bandage' | 'aid' | 'med' | null) {
+    const g = this.g, p = g.player;
+    g.combat.cancelUse(p);
+    if (id) {
+      if (this.state === 'sprint') this.state = 'run'; // sprinting cancels a use
+      p.hp = 30;
+      p.giveItem(id, 1);
+      g.combat.startUse(p, id);
+    }
+    this.apply();
+  }
+
   /**
    * Show the source animation on its own skeleton next to our character playing the same clip (null = back to the
    * game character). Starts in slow motion, side-on. `plainUrl` puts another clip file on the middle figure.
@@ -309,6 +332,9 @@ export class Lab {
       ${group('Compare with the source animation', COMPARE_CLIPS.map((c) => btn('compare', c, c)).join('') + btn('overlay', '1', 'Overlay source') + btn('compare', '', 'Close'))}
       <p class="hint">Left: the source clip on its own skeleton. Middle: plain retarget onto your character. Right: the clip the game plays. Same moment in all three; use slow motion or Pause + Step frame.</p>
       ${group('Weapon', btn('weapon', '', 'No weapon') + (Object.keys(WEAPONS) as WeaponId[]).map((id) => btn('weapon', id, WEAPONS[id].name)).join(''))}
+      ${group('Backpack', ['None', 'Level 1', 'Level 2', 'Level 3'].map((l, i) => btn('pack', i, l)).join(''))}
+      ${group('Use a healing item', btn('use', 'bandage', 'Bandage') + btn('use', 'aid', 'First aid kit') + btn('use', 'med', 'Med kit') + btn('use', '', 'Cancel'))}
+      <p class="hint">Works standing, walking and with a weapon. Sprint or shooting cancels a use, as in a match.</p>
       ${group('Move direction (relative to aim)', DIRECTIONS.map((d) => btn('dir', d.id, d.label)).join(''))}
       ${group('Speed', SPEEDS.map((s) => btn('slow', s, s === 1 ? 'Normal' : s === 0 ? 'Pause' : `${s}×`)).join('') + '<button data-kind="step" data-id="1">Step frame</button>')}
       ${group('Camera', btn('view', 'orbit', 'Orbit') + btn('view', 'first-person', 'First person') + btn('focus', 'character', 'Look at character') + btn('focus', 'car', 'Look at Toyota'))}
@@ -330,6 +356,8 @@ export class Lab {
       else if (kind === 'focus') this.setFocus(id as 'character' | 'car');
       else if (kind === 'car') this.setCar(id as CarMode);
       else if (kind === 'compare') void this.setCompare(id || null);
+      else if (kind === 'pack') this.setPack(Number(id));
+      else if (kind === 'use') this.useItem((id || null) as 'bandage' | 'aid' | 'med' | null);
       else if (kind === 'overlay') this.setOverlay(!this.compare.overlay);
       b.blur();
     });
@@ -341,7 +369,7 @@ export class Lab {
   private apply() {
     if (!this.panel) return;
     const cur: Record<string, string> = {
-      state: this.state, weapon: this.weapon ?? '', dir: this.dir.id, slow: String(this.g.timeScale), view: this.view, focus: this.focus, car: this.car,
+      state: this.state, weapon: this.weapon ?? '', pack: String(this.pack), use: this.g.player.useItem ?? '-', dir: this.dir.id, slow: String(this.g.timeScale), view: this.view, focus: this.focus, car: this.car,
     };
     for (const b of this.panel.querySelectorAll<HTMLButtonElement>('button[data-kind]')) {
       const k = b.dataset.kind!;
@@ -361,6 +389,8 @@ export class Lab {
       p.weapon ? `weapon     ${p.weapon.def.name}  grip ${(p.rig.holdError.right * 1000).toFixed(1)} mm  fore-end ${(p.rig.holdError.left * 1000).toFixed(1)} mm` : 'weapon     none',
     ];
     lines.push(p.rig.describe());
+    lines.push(`backpack   ${this.pack ? `level ${this.pack}` : 'none'}, carrying ${p.load}/${p.capacity}`);
+    if (p.useItem) lines.push(`using      ${p.useItem} ${(p.useProgress * 100).toFixed(0)}%  (${p.useLeft.toFixed(1)} s left), health ${p.hp.toFixed(0)}`);
     if (this.extraReadout) lines.push(this.extraReadout());
     if (v) lines.push(`Toyota     ${(v.speed * 3.6).toFixed(0)} km/h  ${v.wheelReadout()}`);
     return lines.join('\n');

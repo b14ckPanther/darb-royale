@@ -5,6 +5,7 @@ import type { CharacterAssets } from './character';
 import type { Game } from '../game/game';
 import type { Cache, LootDrop } from '../game/loot';
 import { AMMO_INFO } from '../game/weapons';
+import { HEALS, ammoRoom, bestHeal, healUsable, roomFor, type HealId } from '../game/items';
 import { angleDelta, clamp, dirToYaw, lerp, approach } from '../core/math';
 
 export type Persona = 'hunter' | 'guard' | 'marksman' | 'scavenger';
@@ -51,6 +52,10 @@ type Goal =
   | { kind: 'cover'; pos: THREE.Vector3; solid: Solid | null }
   | { kind: 'drop'; pos: THREE.Vector3 };
 
+/** How many of each healing item a bot bothers to collect, and how much it wants its first one. */
+const HEAL_STOCK: Record<HealId, number> = { bandage: 4, aid: 2, med: 1 };
+const HEAL_WANT: Record<HealId, number> = { bandage: 2.6, aid: 3.6, med: 4.2 };
+
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _e = new THREE.Euler();
 
@@ -91,7 +96,8 @@ const plateGeo = (w: number, h: number, bulge: number) => {
   return g;
 };
 const CHEST = plateGeo(0.2, 0.2, 0.185);
-const PACK = new THREE.BoxGeometry(0.24, 0.3, 0.08);
+/** Back plate of the armor (a worn backpack sits on top of it, see backMount). */
+const PACK = new THREE.BoxGeometry(0.24, 0.3, 0.045);
 const PAD = (() => { const g = new THREE.SphereGeometry(0.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, 0.62, 1.1); return g; })();
 const BELT = new THREE.BoxGeometry(0.34, 0.06, 0.24);
 
@@ -164,7 +170,8 @@ export class Bot extends Combatant {
     add(b.Head, VISOR, visor, 0, 0.088, 0.012);
     add(b.Head, CREST, visor, 0, 0.232, 0.0);
     add(b.Chest, CHEST, plate, 0, 0.03, -0.005);
-    add(b.Chest, PACK, armorDark, 0, 0.04, -0.13);
+    add(b.Chest, PACK, armorDark, 0, 0.04, -0.115);
+    this.backMount.position.z = -0.165; // a backpack rides on the back plate, not inside it
     const stripe = add(b.Chest, new THREE.BoxGeometry(0.1, 0.014, 0.01), visor, 0, 0.1, 0.176);
     stripe.castShadow = false;
     add(b.ArmL, PAD, plate, 0.02, -0.01, 0);
@@ -303,13 +310,40 @@ export class Bot extends Combatant {
     }
     if (it.kind === 'ammo') {
       const uses = this.weapons.some((w) => w && w.def.ammoType === it.type);
-      if (!uses) return 0;
+      if (!uses || ammoRoom(this, it.type) <= 0) return 0; // nothing it cannot carry
       const have = this.ammo[it.type] / AMMO_INFO[it.type].max;
       if (!this.canShoot()) return 9;
       return have < 0.5 ? 4 * (1 - have) : 0;
     }
-    if (it.kind === 'heal') return this.heals < 2 ? 3.5 : this.heals < this.maxHeals ? 1 : 0;
+    if (it.kind === 'heal') {
+      // a stock worth carrying: a few bandages, a couple of first aid kits, one med kit; more of them when hurt
+      if (roomFor(this, HEALS[it.id].weight) <= 0) return 0;
+      const have = this.items[it.id];
+      const stock = HEAL_STOCK[it.id] + (this.persona === 'scavenger' ? 1 : 0);
+      if (have >= stock) return 0;
+      const hurt = this.hp < 75 && !this.pickHeal(false);
+      return (have === 0 ? HEAL_WANT[it.id] : 1.2) + (hurt ? 3 : 0);
+    }
+    if (it.kind === 'pack') return it.level > this.pack ? 4.5 + (it.level - this.pack) : 0; // upgrades only
     return this.armor < 50 ? 4.5 : this.armor < 100 ? 1.5 : 0;
+  }
+
+  /**
+   * The healing item to use at this health, or null. Small wounds get a bandage, larger ones a first aid kit; a med
+   * kit is kept for when it is safe and the health is low (or when it is all there is). Above 75 nothing is used.
+   */
+  pickHeal(safe: boolean): HealId | null {
+    if (this.hp >= HEALS.aid.cap) return null;
+    if (safe && this.hp < 45 && this.items.med > 0) return 'med';
+    const id = bestHeal(this.items, this.hp);
+    return id && healUsable(id, this.hp) ? id : null;
+  }
+
+  /** Start healing if there is something worth using. `safe` = nobody is shooting at it. */
+  private tryHeal(g: Game, safe: boolean): boolean {
+    if (this.useItem || this.dropping || this.motor.swimming) return false;
+    const id = this.pickHeal(safe);
+    return !!id && g.combat.startUse(this, id);
   }
 
   private pickLoot(g: Game, radius: number): Goal | null {
@@ -379,6 +413,7 @@ export class Bot extends Combatant {
       const eta = Math.max(0, distNext) / 5.2 + 5 + (1 - this.skill) * 6;
       const mustMove = edge < 3 || (distNext > -2 && (z.state === 'shrink' || z.timer < eta));
       if (mustMove) {
+        if (this.useItem && this.useLeft > 2 && edge < 3) g.combat.cancelUse(this); // no time to finish: run
         if (this.goal.kind !== 'zone' || !z.safeNext(this.goal.pos.x, this.goal.pos.z, 2)) {
           const r = Math.max(2, z.nextRadius * 0.6);
           const p = g.nav.randomPoint(g.rng, z.nextCenter.x, z.nextCenter.z, r);
@@ -392,7 +427,8 @@ export class Bot extends Combatant {
 
     // 2. hurt: break line of sight and mend
     const threatened = hasTarget || t - this.underFireT < 3;
-    if (this.hp < this.traits.retreatHp + (this.heals > 0 ? 18 : 0) && threatened && this.goal.kind !== 'cover') {
+    const canHeal = !!this.pickHeal(false);
+    if (this.hp < this.traits.retreatHp + (canHeal ? 18 : 0) && threatened && this.goal.kind !== 'cover') {
       const from = this.target ? this.lastSeen : this.lastAttacker ? this.lastAttacker.pos : null;
       const cover = from ? this.findCover(g, from) : null;
       if (cover) { this.setGoal(g, cover); this.state = 'cover'; return; }
@@ -401,12 +437,14 @@ export class Bot extends Combatant {
       const arrived = Math.hypot(this.goal.pos.x - this.pos.x, this.goal.pos.z - this.pos.z) < 1.2;
       if (arrived) {
         this.wantCrouch = true;
-        if (this.hp < 70 && this.heals > 0 && this.healLeft <= 0 && !hasTarget) g.combat.startHeal(this);
-        if ((this.hp >= 70 || this.heals === 0) && t - this.underFireT > 2.5 && this.healLeft <= 0) { this.goal = { kind: 'none' }; this.wantCrouch = false; }
+        // behind cover with nobody in sight: heal
+        if (!hasTarget) this.tryHeal(g, t - this.underFireT > 4);
+        if (!this.useItem && (this.hp >= 70 || !canHeal) && t - this.underFireT > 2.5) { this.goal = { kind: 'none' }; this.wantCrouch = false; }
       }
       if (this.goal.kind === 'cover') { this.state = 'cover'; return; }
     }
-    if (!threatened && this.hp < 62 && this.heals > 0 && this.healLeft <= 0) g.combat.startHeal(this);
+    // out of combat: patch up before moving on
+    if (!threatened && this.hp < 70) this.tryHeal(g, true);
 
     // 3. unarmed or out of ammunition: find something to shoot with first, even under fire
     if (!this.weapon || !this.canShoot()) {
@@ -509,7 +547,7 @@ export class Bot extends Combatant {
 
   private interact(g: Game) {
     // grab anything useful underfoot
-    const near = g.loot.nearest(this.pos, 1.5, (d) => this.wants(d) > 0);
+    const near = g.loot.nearest(this.pos, 1.5, (d) => this.wants(d) > 0 && !(this.useItem && d.item.kind === 'weapon')); // taking a weapon would break off a use
     if (near) {
       const hadEmpty = this.weapons.some((w) => !w);
       if (g.loot.take(near, this, true) && near.item.kind === 'weapon' && !hadEmpty) {
@@ -553,8 +591,14 @@ export class Bot extends Combatant {
     const t = this.target;
     const w = this.weapon;
     this.wantFire = false;
-    if (!t || !w || !t.alive || this.healLeft > 0) { this.aimAmount = approach(this.aimAmount, 0, dt * 4); return; }
+    if (!t || !w || !t.alive) { this.aimAmount = approach(this.aimAmount, 0, dt * 4); return; }
     const visible = g.time - this.targetSeenT < 0.25;
+    if (this.useItem) {
+      // interrupted: an enemy in plain sight while there is still a long way to go - drop it and fight.
+      // Nearly done (or nobody in sight): finish the use.
+      if (visible && this.useLeft > 1.2 && this.canShoot()) g.combat.cancelUse(this);
+      else { this.aimAmount = approach(this.aimAmount, 0, dt * 4); return; }
+    }
     const dist = Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
     this.pickBestWeapon(dist);
     this.aimAmount = approach(this.aimAmount, visible && dist > 10 ? 1 : 0, dt * 5);
@@ -651,7 +695,7 @@ export class Bot extends Combatant {
       crouch = this.wantCrouch && fwd === 0;
       sprint = fwd === 1 && d > ideal * 2.2;
     }
-    if (this.healLeft > 0) sprint = false;
+    if (this.useItem) sprint = false; // sprinting would break off the use
 
     inp.x = this.moveDir.x;
     inp.z = this.moveDir.z;

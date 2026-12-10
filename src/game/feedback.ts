@@ -4,6 +4,12 @@ import { audio, type SfxName } from '../audio/audio';
 import { clamp, damp } from '../core/math';
 import { WORLD } from '../config/tuning';
 import { PROJECTS } from '../config/projects';
+import { HEALS, type HealId } from './items';
+
+const PICKUP_SFX: Record<HealId, SfxName> = { bandage: 'pickup_bandage', aid: 'pickup_aid', med: 'pickup_med' };
+const USE_SFX: Record<HealId, SfxName> = { bandage: 'use_bandage', aid: 'use_aid', med: 'use_med' };
+/** Seconds between the working sounds of a use; they match the hand motion in ItemUsePose. */
+const USE_BEAT: Record<HealId, number> = { bandage: 1 / 1.5, aid: 1.1, med: (Math.PI * 2) / 2.6 };
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 
@@ -16,6 +22,8 @@ export function installFeedback(g: Game) {
   const p = () => g.player;
   let damagePulse = 0, healGlow = 0, zoneTint = 0, lastZoneTick = 0, interior = 0, interiorTimer = 0, interiorTarget = 0;
   const up = new THREE.Vector3(0, 1, 0);
+  const _fx = new THREE.Vector3();
+  const useBeat = new Map<object, number>();
 
   ev.on('shot', ({ shooter, weapon, from }) => {
     const mine = shooter === p();
@@ -73,11 +81,16 @@ export function installFeedback(g: Game) {
     }
   });
 
-  ev.on('pickup', ({ who, label, kind, color }) => {
+  ev.on('pickup', ({ who, label, kind, color, item }) => {
     if (who !== p()) return;
-    const sfx: Record<string, SfxName> = { weapon: 'pickup_weapon', ammo: 'pickup_ammo', heal: 'pickup_heal', armor: 'pickup_armor' };
-    audio.play(sfx[kind]);
+    const sfx: Record<string, SfxName> = { weapon: 'pickup_weapon', ammo: 'pickup_ammo', armor: 'pickup_armor', pack: 'pickup_pack' };
+    audio.play(kind === 'heal' ? PICKUP_SFX[item ?? 'bandage'] : sfx[kind]);
     g.hud.pickup(label, color);
+  });
+  ev.on('denied', ({ who, text }) => {
+    if (who !== p()) return;
+    audio.play('pack_full');
+    g.hud.notice(text);
   });
   ev.on('reload', ({ who, phase }) => {
     if (who === p()) audio.play(phase === 'start' ? 'reload_start' : 'reload_end');
@@ -85,10 +98,17 @@ export function installFeedback(g: Game) {
   });
   ev.on('swap', ({ who }) => { if (who === p()) audio.play('weapon_swap'); });
   ev.on('dryFire', ({ who }) => { if (who === p()) audio.play('dry_fire'); });
-  ev.on('heal', ({ who, phase }) => {
-    if (who !== p()) return;
-    if (phase === 'start') audio.play('heal_start');
-    if (phase === 'end') { audio.play('heal_done'); healGlow = 1; }
+  ev.on('heal', ({ who, phase, item }) => {
+    const mine = who === p();
+    if (!mine && who.distToCam > 22) return;
+    const at = mine ? {} : { position: who.pos, volume: 0.6 };
+    if (phase === 'start') audio.play('heal_start', at);
+    if (phase === 'cancel') audio.play('use_cancel', at);
+    if (phase === 'end') {
+      audio.play('heal_done', { ...at, pitch: item === 'med' ? 1 : item === 'aid' ? 1.12 : 1.26 });
+      if (mine) healGlow = item === 'bandage' ? 0.55 : 1;
+      else g.fx.pickup(_fx.set(who.pos.x, who.pos.y + 1.2, who.pos.z), HEALS[item].color);
+    }
   });
   ev.on('cache', ({ pos }) => {
     audio.play('crate_open', { position: pos });
@@ -134,7 +154,16 @@ export function installFeedback(g: Game) {
     zoneTint = damp(zoneTint, g.playerOutside && me.alive ? 1 : 0, 4, dt);
     const lowHp = me.alive && me.hp < 35 ? (35 - me.hp) / 35 : 0;
     grade.u('uDamage').value = damagePulse * 0.8 + lowHp * (0.2 + 0.12 * Math.sin(g.time * 5.5));
-    grade.u('uHeal').value = Math.max(healGlow, me.healLeft > 0 ? 0.5 + 0.2 * Math.sin(g.time * 7) : 0);
+    grade.u('uHeal').value = Math.max(healGlow, me.useItem ? 0.3 + 0.3 * me.useProgress + 0.12 * Math.sin(g.time * 7) : 0);
+    // the sound of the work itself, in step with the hands: a wrap of gauze, a dab from the kit, a pump of the vial
+    for (const c of g.combatants) {
+      const id = c.useItem;
+      if (!id || !c.alive || (c !== me && c.distToCam > 22)) { useBeat.delete(c); continue; }
+      const beat = Math.floor((c.useDur - c.useLeft) / USE_BEAT[id]);
+      if (useBeat.get(c) === beat) continue;
+      useBeat.set(c, beat);
+      audio.play(USE_SFX[id], c === me ? { pitch: 1 + beat * 0.015 } : { position: c.pos, volume: 0.55 });
+    }
     grade.u('uZone').value = zoneTint;
     const w = me.weapon;
     grade.u('uScope').value = w && w.def.scope ? clamp((g.cam.aim - 0.6) / 0.35, 0, 1) : 0;

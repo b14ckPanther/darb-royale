@@ -30,16 +30,20 @@ first-person cameras, an aim-pitch slider and driving patterns for the car. Use 
 | C | Crouch |
 | V | Switch third / first person |
 | E | Pick up or swap a weapon, open a project cache, get in or out of the Toyota |
-| R / Q | Reload / use mend gel |
+| R | Reload |
 | 1, 2, mouse wheel | Switch weapon |
-| M or Tab | Full map |
+| 3 / 4 / 5 | Use a bandage / first aid kit / med kit (press again to cancel; firing or sprinting cancels too) |
+| Q | Use whichever healing item suits your health |
+| Tab or I | Inventory: weapons, ammo, healing items, armor, backpack (Use / Drop with the mouse; you can still move) |
+| M | Full map |
 | G | Horn (in the Toyota) |
 | Esc or P | Pause |
 
 In the Toyota: W/S accelerate and brake/reverse, A/D steer, Space handbrake.
 
 Gamepad (standard layout): left stick move, right stick look, RT fire, LT aim, A jump, B crouch, X reload/interact,
-Y or RB next weapon, L3 sprint, R3 view, D-pad down mend gel, Start pause. In the Toyota: RT accelerate, LT brake.
+Y or RB next weapon, L3 sprint, R3 view, D-pad left / right / down bandage / first aid kit / med kit, D-pad up map,
+View (back) inventory (D-pad up/down select, A use, X drop, B close), Start pause. In the Toyota: RT accelerate, LT brake.
 
 ## Make it yours
 
