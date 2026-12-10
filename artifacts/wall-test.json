@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "ms": 37102,
+  "ms": 35750,
   "solids": 507,
   "targets": 503,
   "buildings": 8,
@@ -22,7 +22,7 @@
     "skippedStarts": 50,
     "controllerRejects": 0,
     "driveSkipped": 451,
-    "driveDistance": 11683.579212931869
+    "driveDistance": 11684.300769500118
   },
   "sabotaged": [],
   "failureCount": 0,

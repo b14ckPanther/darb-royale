@@ -346,3 +346,41 @@ Findings worth remembering:
 - Strict "ankle and toe within 3 cm of lowest" finds no planted frames for a forefoot runner; use the toe joint.
 - Not done: turning in place still slides the feet round (no turn clips used); stop does not finish the step, the legs
   blend to the idle pose over ~0.25 s; no CC0 rifle run at 5 m/s (rifle torso on run legs).
+
+### B. Backpacks and healing items — BUILT (worker in a git worktree, rebased onto A, checked by me)
+- Carry capacity in units: no pack 60, Lv1 "Sling pack" 100, Lv2 "Field pack" 150, Lv3 "Hauler pack" 210. Weights: pulse
+  cell 0.2, arc shell 1, lance core 1.5, sunburst charge 4, bandage 3, first aid kit 8, med kit 14. Weapons, loaded
+  magazines and worn armor weigh nothing. Numbers in `ITEMS` (`src/config/tuning.ts`); maths in `src/game/items.ts`.
+  The limit is enforced in `LootSystem.take` (player and bots); `Combatant.giveItem` / `addAmmo` are direct grants.
+- Packs: a better one is taken on walk-over and the old one is left in its place; equal or worse is never taken. Model
+  is a group on the `Chest` bone (`Combatant.showPack`), built in `src/game/itemModels.ts`.
+- Healing (replaces the mend gel everywhere): bandage 2.0 s, +15, never above 75; first aid kit 4.5 s, to exactly 75;
+  med kit 7.0 s, to 100. Consumed only on completion. Movement x0.55 while using. Cancelled (item kept) by firing,
+  sprinting, switching / picking up / dropping a weapon, entering the Toyota, elimination, pressing the key again.
+  NOT cancelled by taking damage (a 7 s med kit would be unusable).
+- Keys: 3 / 4 / 5 = bandage / first aid kit / med kit, Q or H = the one that suits the health, Tab or I = inventory
+  (map is M only now). Pad: d-pad left / right / down, View = inventory, map moved to d-pad up.
+- Inventory (Tab): backpack + used/total, both weapons, ammo by type, health with the 75 mark, the three items, armor;
+  Use / Equip / Drop. The match keeps running and you can walk; pointer lock is released and re-taken without pausing.
+- HUD: quick bar with counts and keys, backpack line, tick at 75 on the health bar, progress ring round the crosshair.
+- Loot: `LOOT_TABLE` in `src/game/loot.ts`. Per match about 76 bandages, 20 first aid kits, 4 med kits (14 of 16 indoors
+  or in caches over four layouts), packs 9.8 / 6.5 / 2.8 of Lv1 / 2 / 3. `MAX_DROPS` 260 -> 420.
+- Bots: take pack upgrades and what fits; heal when unthreatened below 70 or behind cover; bandage near 75, kit below,
+  med kit when safe and below 45; cancel and fight if an enemy is in plain sight with > 1.2 s left; drop everything on
+  elimination (weapons, ammo, items, pack, armor plate).
+- Use animation is procedural (`src/entities/itemUse.ts`, runs after `rig.update`; no baked clip), with a hand prop per
+  item. `character.ts` was not touched by B.
+- Lab: Backpack None / Level 1-3 and Use a healing item buttons (`lab.setPack`, `lab.useItem`).
+- `tests/items-test.mjs` (in `npm test`): carry limits, each heal rule, use times, slow-down, every cancel case, quick
+  keys, inventory by script and by real mouse + keyboard, bots picking up / using / being interrupted, an eliminated
+  bot's whole inventory on the ground, two simulated matches, loot tallies.
+- Seen in my own strips (`artifacts/strips/b-*.jpg`): pack sits on the back at all three levels in run, sprint and
+  crouch; the shoulder strap stands a few cm proud as a hoop at a sprint lean. Bandage, kit and med kit read in third
+  and first person; with a weapon the left hand works and the right keeps the gun; sprint cancels.
+- Not done / not verified: sounds never listened to (only three of the new ones are asserted by the audio test);
+  gamepad quick-use and inventory navigation untested; item use is not shown in the final-kill replay; bot
+  thresholds and loot weights are first tuning. (The open inventory hides the vitals, quick bar and minimap it covers.)
+
+### Pass 4 status
+A and B done, one commit each. `npm test` = 18 tests, all green on the combined code (2026-11-15). Lab:
+http://127.0.0.1:5188/lab (Compare with the source animation, Backpack, Use a healing item).

@@ -34,7 +34,7 @@
           if (c && c.pos.distanceTo(p.pos) < 70) { goal = c.pos; key = 'cache' + c.building; } else { goal = z.nextCenter; key = 'centre' + z.stage; } }
         // --- interact / heal / reload through the real buttons
         if (g.loot.nearestCache(p.pos, 2.3)) g.input.scriptOnce = { interactPressed: true };
-        else if (!foe && p.hp < 55 && p.heals > 0 && p.healLeft <= 0) g.input.scriptOnce = { healPressed: true };
+        else if (!foe && p.hp < 55 && !p.useItem && (p.items.bandage || p.items.aid || p.items.med)) g.input.scriptOnce = { use: 4 }; // Q: whichever item suits
         else if (!foe && w && w.mag < w.def.mag * 0.5 && p.canReload()) g.input.scriptOnce = { reloadPressed: true };
         // --- landed on a roof? get down like a person would: pick a direction, run and jump, try another if it fails
         const cell = g.nav.nearest(p.pos.x, p.pos.z, 3);

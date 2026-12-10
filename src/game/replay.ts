@@ -162,6 +162,8 @@ export class Replay {
       c.rig.setVisible(alive);
       c.rig.lodFar = false;
       c.rig.snap(this.data[o + 5]); // start from the recorded pose, not a blend out of whatever the rig was doing
+      c.usePose.hide(); // the recording has no item use: put any prop away
+      c.showPack(c.alive ? c.pack : c.packAtDeath); // the eliminated wear the backpack they dropped again
       this.wasSeated[ci] = (this.data[o + 8] & F_SEATED) !== 0 ? 1 : 0;
       const wi = this.data[o + 9];
       if (alive && wi >= 0 && !c.weapon) {
@@ -325,6 +327,7 @@ export class Replay {
     this.overlay.classList.remove('on');
     g.loot.setVisible(true);
     for (const t of this.temp) { t.model.removeFromParent(); t.c.refreshWeaponModel(); }
+    for (const c of g.combatants) c.showPack(c.pack);
     this.temp.length = 0;
     // the car goes back to what it is now (the replay may have shown it before it was destroyed)
     if (g.vehicle) g.vehicle.root.visible = !g.vehicle.destroyed;

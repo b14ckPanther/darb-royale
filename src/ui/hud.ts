@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
-import { AMMO_INFO } from '../game/weapons';
+import { AMMO_INFO, type AmmoType } from '../game/weapons';
+import { HEALS, HEAL_IDS, ICONS, PACKS, ammoWeight, healUsable, hex, type HealId } from '../game/items';
 import { ISLAND, LOTS, PLAZA, PROMENADE, ROADS_X, ROADS_Z } from '../world/layout';
 import { PLAZA_NAME, STREETS } from '../config/projects';
 import { fmtTime, clamp } from '../core/math';
@@ -24,11 +25,17 @@ export class Hud {
   private hitm: HTMLElement;
   private hpBar: HTMLElement; private hpLag: HTMLElement; private hpNum: HTMLElement; private hpWrap: HTMLElement;
   private arBar: HTMLElement; private arLag: HTMLElement; private arNum: HTMLElement;
-  private healPips: HTMLElement[] = [];
+  private packFill: HTMLElement; private packNum: HTMLElement; private packName: HTMLElement;
+  private quick: Record<HealId, { root: HTMLElement; count: HTMLElement; key: HTMLElement }> = {} as any;
   private wname: HTMLElement; private wkind: HTMLElement; private mag: HTMLElement; private res: HTMLElement;
   private slots: HTMLElement[] = [];
   private reload: HTMLElement; private reloadFill: HTMLElement;
-  private healRing: HTMLElement; private healFill: HTMLElement;
+  private useRing: HTMLElement; private useArc: SVGCircleElement; private useName: HTMLElement; private useTime: HTMLElement; private useIcon: HTMLElement;
+  private deny: HTMLElement; private denyT = 0;
+  private inv: HTMLElement; private invBody: HTMLElement; private invSig = '';
+  /** Row highlighted in the inventory (gamepad navigation). */
+  invSel = 0;
+  inventoryOpen = false;
   private zone: HTMLElement; private zs: HTMLElement; private zt: HTMLElement; private zl: HTMLElement;
   private aliveN: HTMLElement; private killsN: HTMLElement;
   private feedEl: HTMLElement;
@@ -63,15 +70,28 @@ export class Hud {
 
     const vit = el('div', 'vitals panel', `
       <div class="vrow"><div class="vico ar"></div><div class="bar ar seg"><u></u><i></i></div><div class="vnum">0</div></div>
-      <div class="vrow"><div class="vico hp"></div><div class="bar"><u></u><i></i></div><div class="vnum">100</div></div>
-      <div class="heals"><b></b><b></b><b></b><b></b><span>MEND GEL</span><kbd>Q</kbd></div>`);
+      <div class="vrow"><div class="vico hp"></div><div class="bar"><u></u><i></i><s></s></div><div class="vnum">100</div></div>
+      <div class="packline">${ICONS.pack}<span class="pname">No backpack</span><div class="pbar"><i></i></div><span class="pnum">0/60</span></div>`);
     const bars = vit.querySelectorAll('.bar');
     this.arBar = bars[0].querySelector('i')!; this.arLag = bars[0].querySelector('u')!;
     this.hpWrap = bars[1] as HTMLElement; this.hpBar = bars[1].querySelector('i')!; this.hpLag = bars[1].querySelector('u')!;
     const nums = vit.querySelectorAll('.vnum');
     this.arNum = nums[0] as HTMLElement; this.hpNum = nums[1] as HTMLElement;
-    vit.querySelectorAll('.heals b').forEach((b) => this.healPips.push(b as HTMLElement));
+    this.packFill = vit.querySelector('.pbar i')!; this.packNum = vit.querySelector('.pnum')!; this.packName = vit.querySelector('.pname')!;
     r.append(vit);
+
+    // quick-use bar: the three healing items with their counts and keys
+    const quick = el('div', 'quick');
+    for (const id of HEAL_IDS) {
+      const h = HEALS[id];
+      const q = el('div', 'qslot panel', `<i class="qfill"></i>${ICONS[id]}<b>0</b><kbd>${h.key}</kbd><span>${h.name}</span>`);
+      q.dataset.item = id;
+      q.style.setProperty('--c', hex(h.color));
+      quick.append(q);
+      this.quick[id] = { root: q, count: q.querySelector('b')!, key: q.querySelector('kbd')! };
+    }
+    quick.append(el('div', 'qhint', '<kbd>Q</kbd> best &nbsp;<kbd>Tab</kbd> pack'));
+    r.append(quick);
 
     const wp = el('div', 'weapon panel', `
       <div class="wname">Unarmed</div><div class="wkind">Find a weapon</div>
@@ -84,9 +104,30 @@ export class Hud {
 
     this.reload = el('div', 'reload', '<i></i><span>RELOADING</span>');
     this.reloadFill = this.reload.querySelector('i')!;
-    this.healRing = el('div', 'heal-ring', '<i></i><span>MENDING</span>');
-    this.healFill = this.healRing.querySelector('i')!;
-    r.append(this.reload, this.healRing);
+    // item use: a ring round the crosshair that fills as the use runs, with the item and the seconds left under it
+    this.useRing = el('div', 'use-ring', `<svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="44"/><circle class="arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="0 100"/></svg>
+      <div class="uico"></div><div class="ulabel"><b></b><span></span></div><div class="uhint">Fire or sprint cancels</div>`);
+    this.useArc = this.useRing.querySelector('.arc')!;
+    this.useIcon = this.useRing.querySelector('.uico')!;
+    this.useName = this.useRing.querySelector('.ulabel b')!; this.useTime = this.useRing.querySelector('.ulabel span')!;
+    this.deny = el('div', 'deny');
+    r.append(this.reload, this.useRing, this.deny);
+
+    // inventory screen (Tab)
+    this.inv = el('div', 'inv panel', `<header><h2>Inventory</h2><span class="ihint"><kbd>Tab</kbd> close &nbsp;·&nbsp; you can still move</span></header><div class="ibody"></div>`);
+    this.invBody = this.inv.querySelector('.ibody')!;
+    // Buttons act on press, not on click: the list is redrawn whenever a count changes, and a redraw between press and
+    // release would swallow a click.
+    this.inv.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      this.invAct((e.target as HTMLElement).closest('button'));
+    });
+    this.inv.addEventListener('mouseover', (e) => {
+      const row = (e.target as HTMLElement).closest('.irow') as HTMLElement | null;
+      if (row && row.dataset.row) { this.invSel = Number(row.dataset.row); this.applySel(); }
+    });
+    r.append(this.inv);
 
     const top = el('div', 'top', '<div class="compass"><canvas width="1040" height="52"></canvas></div><div class="zone panel"><span class="zs">Zone</span><span class="zt">–:––</span><span class="zl">Stand by</span></div>');
     this.compass = top.querySelector('canvas')!;
@@ -134,6 +175,105 @@ export class Hud {
 
   setVisible(on: boolean) {
     this.root.classList.toggle('on', on);
+  }
+
+  /** A short refusal / information line under the crosshair ("Pack full 58/60 ..."). */
+  notice(text: string) {
+    this.deny.textContent = text;
+    this.deny.classList.add('on');
+    this.denyT = 2.4;
+  }
+
+  // ---------------------------------------------------------------- inventory
+
+  setInventory(open: boolean) {
+    this.inventoryOpen = open;
+    this.inv.classList.toggle('on', open);
+    this.root.classList.toggle('inv-open', open); // the panel lies over the vitals and quick bar: they step aside
+    this.invSig = '';
+    if (open) this.renderInventory();
+  }
+
+  private invAct(b: HTMLButtonElement | null) {
+    if (!b || b.disabled) return;
+    const row = b.closest('.irow') as HTMLElement | null;
+    if (!row) return;
+    this.game.inventoryAction(b.dataset.act as 'use' | 'drop' | 'equip', row.dataset.kind as 'weapon' | 'ammo' | 'heal' | 'pack', row.dataset.id ?? '');
+    this.renderInventory();
+  }
+
+  private applySel() {
+    this.invBody.querySelectorAll<HTMLElement>('.irow[data-row]').forEach((r) => r.classList.toggle('sel', Number(r.dataset.row) === this.invSel));
+  }
+
+  /** Move the highlighted row (gamepad). */
+  inventoryMove(d: number) {
+    const n = this.invBody.querySelectorAll('.irow[data-row]').length;
+    if (n) this.invSel = (this.invSel + d + n) % n;
+    this.applySel();
+  }
+
+  /** Press a button of the highlighted row (gamepad): 'use' also stands for a weapon's Equip. */
+  inventoryPress(act: 'use' | 'drop') {
+    const row = this.invBody.querySelector(`.irow[data-row="${this.invSel}"]`);
+    const b = row?.querySelector<HTMLButtonElement>(act === 'use' ? 'button[data-act="use"], button[data-act="equip"]' : 'button[data-act="drop"]');
+    this.invAct(b ?? null);
+  }
+
+  private renderInventory() {
+    const p = this.game.player;
+    const load = Math.ceil(p.load - 1e-6), cap = p.capacity;
+    const sig = JSON.stringify([p.weapons.map((w) => (w ? [w.def.id, w.gilded, w.mag] : 0)), p.slot, p.ammo, p.items, p.pack, load, Math.round(p.armor), Math.ceil(p.hp),
+      HEAL_IDS.map((id) => healUsable(id, p.hp)), p.useItem, !!p.vehicle]);
+    if (sig === this.invSig) return;
+    this.invSig = sig;
+    let row = 0;
+    const btn = (act: string, label: string, off = false, title = '') => `<button data-act="${act}"${off ? ' disabled' : ''}${title ? ` title="${title}"` : ''}>${label}</button>`;
+    const line = (kind: string, id: string, cls: string, body: string, actions: string) => {
+      const n = actions ? row++ : -1;
+      return `<div class="irow ${cls}" data-kind="${kind}" data-id="${id}"${n >= 0 ? ` data-row="${n}"` : ''}>${body}<div class="iact">${actions}</div></div>`;
+    };
+    const pk = PACKS[p.pack];
+    const over = load > cap;
+    let html = `<section><h3>Backpack</h3>${line('pack', '', p.pack ? '' : 'none', `<div class="iico" style="color:${hex(pk.color)}">${ICONS.pack}</div>
+      <div class="iname"><b>${pk.name}</b><span>${p.pack ? `Level ${p.pack} of 3` : 'Bare hands · find a backpack to carry more'}</span></div>
+      <div class="icap${over ? ' over' : ''}"><div class="cbar"><i style="width:${Math.min(100, (load / cap) * 100)}%"></i></div><b>${load} / ${cap}</b><span>carried</span></div>`,
+      p.pack ? btn('drop', 'Drop') : '')}</section>`;
+
+    html += '<section><h3>Weapons</h3>';
+    for (let i = 0; i < 2; i++) {
+      const w = p.weapons[i];
+      html += w
+        ? line('weapon', String(i), i === p.slot ? 'active' : '', `<div class="iico" style="color:${hex(w.def.color)}">${ICONS.weapon}</div>
+          <div class="iname"><b>${w.gilded ? 'Gilded ' : ''}${w.def.name}</b><span>${w.def.kind} · ${AMMO_INFO[w.def.ammoType].name}</span></div>
+          <div class="icount"><b>${w.mag}</b><span>/ ${p.ammo[w.def.ammoType]}</span></div>`,
+          (i === p.slot ? '<em>In hand</em>' : btn('equip', 'Equip')) + btn('drop', 'Drop'))
+        : line('weapon', String(i), 'none', `<div class="iico">${ICONS.weapon}</div><div class="iname"><b>Slot ${i + 1} empty</b><span>Weapons do not use carry space</span></div>`, '');
+    }
+    html += '</section><section><h3>Ammunition</h3>';
+    for (const t of Object.keys(p.ammo) as AmmoType[]) {
+      const n = p.ammo[t], a = AMMO_INFO[t];
+      const wt = Math.round(n * ammoWeight(t) * 10) / 10;
+      html += line('ammo', t, n ? '' : 'none', `<div class="iico" style="color:${hex(a.color)}">${ICONS.ammo}</div>
+        <div class="iname"><b>${a.name}</b><span>${n ? `${wt} carry` : 'None'}</span></div><div class="icount"><b>${n}</b></div>`,
+        n ? btn('drop', `Drop ${Math.min(n, a.pack)}`) : '');
+    }
+    const hp = Math.ceil(p.hp);
+    html += `</section><section><h3>Healing</h3><div class="ihp"><span>Health</span><div class="cbar hp"><i style="width:${hp}%"></i><u></u></div><b>${hp}</b></div>`;
+    for (const id of HEAL_IDS) {
+      const h = HEALS[id], n = p.items[id];
+      const using = p.useItem === id;
+      const ok = healUsable(id, p.hp) && !p.vehicle;
+      html += line('heal', id, `${n ? '' : 'none'}${using ? ' using' : ''}`, `<div class="iico" style="color:${hex(h.color)}">${ICONS[id]}</div>
+        <div class="iname"><b>${h.name}</b><span>${h.rule} · ${h.time.toFixed(1)} s · ${h.weight} carry each</span></div><div class="icount"><b>${n}</b><kbd>${h.key}</kbd></div>`,
+        n ? btn('use', using ? 'Cancel' : 'Use', !ok && !using, ok ? '' : `Health is already ${h.cap} or more`) + btn('drop', 'Drop') : '');
+    }
+    html += `</section><section><h3>Armor</h3>${line('armor', '', p.armor > 0 ? '' : 'none', `<div class="iico" style="color:#8fe6ff">${ICONS.armor}</div>
+      <div class="iname"><b>Aegis armor</b><span>Worn · absorbs damage before health · no carry space</span></div>
+      <div class="icap"><div class="cbar ar"><i style="width:${Math.round(p.armor)}%"></i></div><b>${Math.round(p.armor)} / ${p.maxArmor}</b></div>`, '')}</section>`;
+    this.invBody.innerHTML = html;
+    if (this.invSel >= row) this.invSel = Math.max(0, row - 1);
+    this.applySel();
   }
 
   private set(node: HTMLElement, key: string, value: string | number, prop: 'text' | 'width' | 'class' = 'text') {
@@ -218,6 +358,8 @@ export class Hud {
     for (const d of this.dnums) { d.t = 0; d.el.style.opacity = '0'; }
     for (const d of this.dmgDirs) { d.t = 0; d.el.style.opacity = '0'; }
     this.announceEl.classList.remove('play');
+    this.deny.classList.remove('on');
+    this.denyT = 0;
     this.setPrompt(null);
   }
 
@@ -250,9 +392,18 @@ export class Hud {
     this.set(this.arBar, 'ar', Math.round(p.armor), 'width');
     this.set(this.arLag, 'arl', Math.round(p.armor), 'width');
     this.set(this.arNum, 'arn', Math.ceil(p.armor));
-    if (this.cache.heals !== p.heals) {
-      this.cache.heals = p.heals;
-      this.healPips.forEach((b, i) => b.classList.toggle('on', i < p.heals));
+    // backpack line + quick-use bar
+    const load = Math.ceil(p.load - 1e-6), cap = p.capacity;
+    this.set(this.packName, 'pkn', p.pack ? `${PACKS[p.pack].name} · Lv ${p.pack}` : 'No backpack');
+    this.set(this.packNum, 'pkl', `${load}/${cap}`);
+    this.set(this.packFill, 'pkf', Math.min(100, Math.round((load / cap) * 100)), 'width');
+    const pad = g.input.usingGamepad;
+    for (const id of HEAL_IDS) {
+      const q = this.quick[id];
+      const n = p.items[id];
+      this.set(q.count, `q${id}`, n);
+      this.set(q.key, `qk${id}`, pad ? HEALS[id].pad : HEALS[id].key);
+      this.set(q.root, `qc${id}`, `qslot panel${n ? '' : ' none'}${p.useItem === id ? ' using' : ''}${n && !healUsable(id, p.hp) ? ' full' : ''}`, 'class');
     }
 
     // weapon panel
@@ -276,9 +427,24 @@ export class Hud {
     const reloading = p.reloadLeft > 0;
     this.reload.classList.toggle('on', reloading);
     if (reloading) this.reloadFill.style.width = `${(1 - p.reloadLeft / p.reloadDur) * 100}%`;
-    const healing = p.healLeft > 0;
-    this.healRing.classList.toggle('on', healing);
-    if (healing) this.healFill.style.width = `${(1 - p.healLeft / p.healDur) * 100}%`;
+    const using = p.useItem;
+    this.useRing.classList.toggle('on', !!using);
+    if (using) {
+      const f = p.useProgress * 100;
+      this.useArc.setAttribute('stroke-dasharray', `${f.toFixed(1)} 100`);
+      this.set(this.useName, 'un', HEALS[using].name);
+      this.set(this.useTime, 'ut', `${Math.max(0, p.useLeft).toFixed(1)} s`);
+      if (this.cache.uico !== using) {
+        this.cache.uico = using;
+        this.useIcon.innerHTML = ICONS[using];
+        this.useRing.style.setProperty('--c', hex(HEALS[using].color));
+      }
+    }
+    if (this.denyT > 0) {
+      this.denyT -= dt;
+      if (this.denyT <= 0) this.deny.classList.remove('on');
+    }
+    if (this.inventoryOpen) this.renderInventory();
 
     // zone + counts
     const z = g.zone;

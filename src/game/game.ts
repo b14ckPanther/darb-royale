@@ -28,7 +28,8 @@ import { Hud } from '../ui/hud';
 import { installFeedback } from './feedback';
 import { audio } from '../audio/audio';
 import type { GameEvents } from './events';
-import { makeWeapon } from './weapons';
+import { makeWeapon, AMMO_INFO, type AmmoType } from './weapons';
+import { HEALS, HEAL_IDS, bestHeal, type HealId } from './items';
 import { WORLD } from '../config/tuning';
 import { streetAt, nearestProject } from '../world/dressing';
 import { PLAZA } from '../world/layout';
@@ -98,6 +99,10 @@ export class Game {
   private aiming = false;
   private interactTarget: { kind: 'loot'; drop: LootDrop } | { kind: 'cache'; cache: Cache } | { kind: 'vehicle' } | null = null;
   private autoPickTimer = 0;
+  /** The inventory screen is up: the mouse is free, movement keys still work, everything else goes to the screen. */
+  inventoryOpen = false;
+  private fullNoticeId = -1;
+  private fullNoticeT = -99;
   readonly worldRoot = new THREE.Group();
   /** Extra per-frame systems (feedback, match, weather...). */
   onFrame: ((dt: number) => void)[] = [];
@@ -151,6 +156,7 @@ export class Game {
     this.zone = new Zone(this.engine.scene);
     this.zone.onEvent = (type, stage) => this.events.emit('zone', { type, stage });
     installFeedback(this);
+    Combatant.onUseCancelled = (c, item) => this.events.emit('heal', { who: c, phase: 'cancel', item });
     this.events.on('kill', ({ victim }) => this.onKill(victim));
     this.match = new Match(this);
     this.match.createBots(12);
@@ -202,6 +208,7 @@ export class Game {
       if (s.destroyed && s.meta.propSet) restoreInstance({ scene: this.worldRoot, physics: this.physics }, this.district.props[s.meta.propSet as keyof District['props']], s);
     }
     this.vehicle?.reset();
+    this.setInventory(false, false);
     this.playerOutside = false;
     this.paused = false;
     this.physics.step();
@@ -258,7 +265,10 @@ export class Game {
       this.loot.spawn({ kind: 'weapon', weapon: makeWeapon(id) }, new THREE.Vector3(x, 0.02, z));
       this.loot.spawn({ kind: 'ammo', type: makeWeapon(id).def.ammoType, amount: 120 }, new THREE.Vector3(x, 0.02, z - 1.2));
     });
-    this.loot.spawn({ kind: 'heal', count: 2 }, new THREE.Vector3(lx - 1.2, 0.02, lz - 8.6));
+    this.loot.spawn({ kind: 'heal', id: 'bandage', count: 2 }, new THREE.Vector3(lx - 1.2, 0.02, lz - 8.6));
+    this.loot.spawn({ kind: 'heal', id: 'aid', count: 1 }, new THREE.Vector3(lx, 0.02, lz - 8.6));
+    this.loot.spawn({ kind: 'heal', id: 'med', count: 1 }, new THREE.Vector3(lx - 2.4, 0.02, lz - 8.6));
+    this.loot.spawn({ kind: 'pack', level: 1 }, new THREE.Vector3(lx + 2.4, 0.02, lz - 8.6));
     this.loot.spawn({ kind: 'armor', amount: 50 }, new THREE.Vector3(lx + 1.2, 0.02, lz - 8.6));
     // standing targets at mixed ranges up the street
     const spots: [number, number][] = [[lx - 1.1, lz - 20], [lx + 1.1, lz - 26], [lx - 1.1, lz - 32], [lx + 1.1, lz - 38], [lx - 1.1, lz - 46], [lx + 1.1, lz - 54]];
@@ -312,6 +322,8 @@ export class Game {
   frame(dt: number) {
     const intents = this.input.poll(dt);
     const simulate = !this.paused && !this.frozen;
+    this.input.captureTab = (this.phase === 'play' || this.phase === 'drop') && !this.paused;
+    if (this.paused && this.inventoryOpen) this.setInventory(false, false);
     const camPos = this.engine.camera.position;
     if (simulate && this.replay.active) {
       // final-elimination replay: the recorded poses drive the rigs, the simulation waits
@@ -320,7 +332,8 @@ export class Game {
     } else if (simulate) {
       this.time += dt;
       const p = this.player;
-      if (intents.mapPressed && (this.phase === 'play' || this.phase === 'drop')) this.hud.bigMap = !this.hud.bigMap;
+      this.inventoryInput(intents);
+      if (intents.mapPressed && (this.phase === 'play' || this.phase === 'drop') && !(p.vehicle && this.input.usingGamepad)) this.hud.bigMap = !this.hud.bigMap;
       const overridden = this.controlOverride ? this.controlOverride(intents, dt) : false;
       if (!overridden) {
         if (intents.viewPressed) this.cam.toggleView();
@@ -434,7 +447,7 @@ export class Game {
     const active = p.alive && this.phase === 'play' && !p.vehicle;
     const w = p.weapon;
     if (this.phase === 'drop') this.cam.pitch = Math.min(this.cam.pitch, 0.2);
-    this.aiming = active && i.aim && !!w && p.swapLeft <= 0 && !p.motor.swimming;
+    this.aiming = active && i.aim && !!w && p.swapLeft <= 0 && !p.motor.swimming && !p.useItem;
     this.cam.aimFov = w ? w.def.aimFov : 50;
     this.cam.forceFP = this.aiming && !!w && w.def.scope && this.cam.aim > 0.35;
     p.readIntents(i, this.cam, this.aiming || (i.fire && !!w), active || (this.phase === 'drop' && p.alive));
@@ -444,24 +457,36 @@ export class Game {
     if (i.slot >= 1 && i.slot <= 2 && p.switchTo(i.slot - 1)) this.events.emit('swap', { who: p });
     else if (i.cycle !== 0 && p.weapons[0] && p.weapons[1] && p.switchTo(1 - p.slot)) this.events.emit('swap', { who: p });
     if (i.reloadPressed) this.combat.startReload(p);
-    if (i.healPressed) this.combat.startHeal(p);
+    if (i.use) this.quickUse(i.use);
 
-    // walk-over pickups (ammo, mend gel, armor)
+    // walk-over pickups (ammo, healing items, armor, a better backpack), as far as the carry limit allows
     this.autoPickTimer -= dt;
     if (this.autoPickTimer <= 0) {
       this.autoPickTimer = 0.1;
-      const d = this.loot.nearest(p.pos, 1.35, (x) => x.item.kind !== 'weapon' && this.loot.useful(x, p));
+      const d = this.loot.nearest(p.pos, 1.35, (x) => x.item.kind !== 'weapon' && x.ignore !== p && this.loot.useful(x, p));
       if (d) this.loot.take(d, p, false);
+      else {
+        // standing on something that does not fit: say so, once per item
+        const full = this.loot.nearest(p.pos, 1.35, (x) => x.ignore !== p && this.loot.refused(x, p));
+        if (full && (full.id !== this.fullNoticeId || this.time - this.fullNoticeT > 5)) {
+          this.fullNoticeId = full.id;
+          this.fullNoticeT = this.time;
+          this.events.emit('denied', { who: p, text: `Pack full ${Math.ceil(p.load - 1e-6)}/${p.capacity} · ${full.label} left` });
+        }
+      }
       // first weapons are picked up automatically too, so the opening seconds flow
-      if (p.weapons.some((x) => !x)) {
-        const wd = this.loot.nearest(p.pos, 1.2, (x) => x.item.kind === 'weapon' && !p.weapons.some((h) => h && x.item.kind === 'weapon' && h.def.id === x.item.weapon.def.id));
+      if (p.weapons.some((x) => !x) && !p.useItem) { // (taking a weapon would break off an item use)
+        const wd = this.loot.nearest(p.pos, 1.2, (x) => x.item.kind === 'weapon' && x.ignore !== p && !p.weapons.some((h) => h && x.item.kind === 'weapon' && h.def.id === x.item.weapon.def.id));
         if (wd) this.loot.take(wd, p, false);
       }
       this.findInteract();
     }
     if (i.interactPressed && this.interactTarget) {
       const t = this.interactTarget;
-      if (t.kind === 'loot') this.loot.take(t.drop, p, true);
+      if (t.kind === 'loot') {
+        // taking back something you put down means you want your things again: the rest is walk-over loot once more
+        if (this.loot.take(t.drop, p, true) && t.drop.item.kind !== 'weapon') for (const d of this.loot.drops) if (d.ignore === p) d.ignore = null;
+      }
       else if (t.kind === 'cache') this.loot.openCache(t.cache, p);
       else if (t.kind === 'vehicle') { this.vehicle?.tryEnter(p); this.crouchReset(); }
       this.findInteract();
@@ -479,6 +504,9 @@ export class Game {
     const cache = this.loot.nearestCache(p.pos, 2.4);
     const v = this.vehicle;
     const drop = this.loot.nearest(p.pos, 2.0, (x) => x.item.kind === 'weapon');
+    // something you put down yourself is not walked back into: it is picked up again with the interact key
+    const own = this.loot.nearest(p.pos, 2.2, (x) => x.ignore === p && x.item.kind === 'pack' && this.loot.useful(x, p))
+      ?? this.loot.nearest(p.pos, 2.2, (x) => x.ignore === p && x.item.kind !== 'weapon' && this.loot.useful(x, p));
     if (cache) {
       this.interactTarget = { kind: 'cache', cache };
       prompt = `<kbd>E</kbd> &nbsp;Open the <b>${PROJECTS[cache.building]?.cache.name ?? 'project cache'}</b>`;
@@ -486,11 +514,92 @@ export class Game {
       this.interactTarget = { kind: 'loot', drop };
       const full = !p.weapons.some((x) => !x);
       prompt = `<kbd>E</kbd> &nbsp;${full ? `Swap ${p.weapon?.def.name ?? ''} for` : 'Pick up'} <b>${drop.label}</b>`;
+    } else if (own) {
+      this.interactTarget = { kind: 'loot', drop: own };
+      prompt = `<kbd>E</kbd> &nbsp;Pick up <b>${own.label}</b>`;
     } else if (v && v.canEnter(p)) {
       this.interactTarget = { kind: 'vehicle' };
       prompt = '<kbd>E</kbd> &nbsp;Drive the <b>Toyota</b>';
     }
     this.hud.setPrompt(prompt);
+  }
+
+  // ---------------------------------------------------------------- healing items, inventory
+
+  /**
+   * Quick-use: 1 bandage, 2 first aid kit, 3 med kit, 4 = whichever suits the current health. Pressing the key of the
+   * item already in use breaks the use off. Returns true if a use started.
+   */
+  quickUse(n: number): boolean {
+    const p = this.player;
+    if (!p.alive || this.phase !== 'play') return false;
+    const id: HealId | null = n === 4 ? bestHeal(p.items, p.hp) : HEAL_IDS[n - 1] ?? null;
+    if (!id) {
+      if (n === 4) this.events.emit('denied', { who: p, text: p.hp >= p.maxHp ? 'Health is full' : HEAL_IDS.some((h) => p.items[h] > 0) ? `Nothing carried heals above ${Math.floor(p.hp)}` : 'No healing items' });
+      return false;
+    }
+    if (p.useItem === id) { this.combat.cancelUse(p); return false; }
+    const why = this.combat.useBlocked(p, id);
+    if (why) { this.events.emit('denied', { who: p, text: why }); return false; }
+    return this.combat.startUse(p, id);
+  }
+
+  /** Open or close the inventory screen. The match keeps running; the pointer is released while it is open. */
+  setInventory(open: boolean, relock = true) {
+    if (open === this.inventoryOpen) return;
+    this.inventoryOpen = open;
+    this.hud.setInventory(open);
+    if (open) {
+      this.hud.bigMap = false;
+      this.input.exitLock(true);
+      audio.play('ui_click');
+    } else {
+      if (relock && !this.paused && (this.phase === 'play' || this.phase === 'drop')) this.input.requestLock();
+      audio.play('ui_back');
+    }
+  }
+
+  /**
+   * An inventory button. kind/id: weapon '0' | '1', ammo <type>, heal <id>, pack ''.
+   * 'use' on a healing item starts (or, if it is the one in use, cancels) the use; 'equip' selects a weapon;
+   * 'drop' puts the thing on the ground in front of the player.
+   */
+  inventoryAction(action: 'use' | 'drop' | 'equip', kind: 'weapon' | 'ammo' | 'heal' | 'pack', id = ''): boolean {
+    const p = this.player;
+    if (!p.alive || this.phase !== 'play') return false;
+    if (p.vehicle) { this.events.emit('denied', { who: p, text: 'Not while driving' }); return false; }
+    if (action === 'use') return kind === 'heal' && this.quickUse(HEAL_IDS.indexOf(id as HealId) + 1);
+    if (action === 'equip') {
+      if (kind !== 'weapon' || !p.switchTo(Number(id))) return false;
+      this.events.emit('swap', { who: p });
+      return true;
+    }
+    let ok = false;
+    if (kind === 'weapon') ok = this.loot.dropWeapon(p, Number(id));
+    else if (kind === 'ammo' && id in AMMO_INFO) ok = this.loot.dropAmmo(p, id as AmmoType);
+    else if (kind === 'heal' && id in HEALS) ok = this.loot.dropHeal(p, id as HealId);
+    else if (kind === 'pack') ok = this.loot.dropPack(p) > 0;
+    if (ok) audio.play('item_drop');
+    return ok;
+  }
+
+  /** Inventory toggle and, while it is open, routing of the buttons to it instead of to the character. */
+  private inventoryInput(i: Intents) {
+    const can = this.phase === 'play' && this.player.alive;
+    if (this.inventoryOpen && !can) this.setInventory(false, false);
+    if (i.invPressed && can) this.setInventory(!this.inventoryOpen);
+    else if (this.inventoryOpen && i.menuBack) this.setInventory(false);
+    if (!this.inventoryOpen) return;
+    if (i.menuUp) this.hud.inventoryMove(-1);
+    if (i.menuDown) this.hud.inventoryMove(1);
+    if (i.menuUse) this.hud.inventoryPress('use');
+    if (i.menuDrop) this.hud.inventoryPress('drop');
+    // movement stays live; shooting, aiming, jumping and weapon keys do not reach the character
+    i.fire = i.firePressed = i.aim = false;
+    i.jumpPressed = i.crouchPressed = i.reloadPressed = i.interactPressed = i.viewPressed = i.mapPressed = false;
+    i.cycle = 0;
+    i.slot = 0;
+    if (this.input.usingGamepad) i.use = 0; // the d-pad is moving the selection
   }
 
   private playerFire(i: Intents, dt: number) {
@@ -527,6 +636,7 @@ export class Game {
     this.fx.dissolve(victim.pos, 1.75);
     this.loot.dropAll(victim);
     victim.refreshWeaponModel();
+    if (victim === this.player) this.setInventory(false, false);
     this.dying.push({ c: victim, t: 0 });
     if (this.sandbox && victim !== this.player) this.respawns.push({ c: victim, t: 4, x: victim.pos.x, z: victim.pos.z });
   }
@@ -613,7 +723,7 @@ export class Game {
         speed: +p.motor.horizontalSpeed().toFixed(2),
         grounded: p.motor.grounded, crouched: p.motor.crouched, swimming: p.motor.swimming,
         firstPerson: this.cam.firstPerson,
-        hp: Math.round(p.hp), armor: Math.round(p.armor), heals: p.heals, kills: p.kills, alive: p.alive,
+        hp: Math.round(p.hp), armor: Math.round(p.armor), items: { ...p.items }, pack: p.pack, load: p.load, capacity: p.capacity, using: p.useItem, kills: p.kills, alive: p.alive,
         weapon: w ? w.def.id : null, mag: w ? w.mag : 0, ammo: { ...p.ammo },
         weapons: p.weapons.map((x) => (x ? x.def.id : null)),
         shotsFired: p.shotsFired, shotsHit: p.shotsHit,
