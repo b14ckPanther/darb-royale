@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Loader for `public/models/shooter-anims.bin`, written by `scripts/bake-anims.mjs`: the CC0 Mesh2Motion animation
- * set retargeted onto this game's character skeleton.
+ * set retargeted onto this game's character skeleton, with the gaits rebuilt for the speeds the game moves at.
  *
  * Layout: 'DANM', u32 header length, JSON header (padded to 4 bytes), then per clip `frames * 3` float32 hip
  * positions followed by `frames * bones * 4` int16 quaternions (x y z w, scaled by 32767), padded to 4 bytes.
@@ -19,8 +19,15 @@ export interface ClipMeta {
   stride?: number;
   /** Natural ground speed, stride / duration. */
   speed?: number;
-  /** Normalised time at which the left foot is furthest forward along the travel direction (about to plant). */
+  /** Normalised time at which the left foot comes down (0 for every gait clip: they are baked to start there). */
   sync?: number;
+  /** When each foot is planted, as [from, to] in normalised clip time (`to` may run past 1: the stance wraps). */
+  stance?: { L: [number, number]; R: [number, number] };
+  /** Source file the clip was made from (tools/anim-src/mesh2motion/<source>.glb) and that loop's own length. */
+  source?: string;
+  sourcePeriod?: number;
+  /** Source-clip phase for 33 evenly spaced clip phases (the gaits are re-timed inside the cycle); used by /lab. */
+  phaseMap?: number[];
 }
 
 export interface BakedClip {
@@ -43,7 +50,7 @@ export function decodeDanm(buf: ArrayBuffer): AnimSet {
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
   if (magic !== 'DANM') throw new Error('shooter-anims.bin: bad magic');
   const jsonLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))) as { fps: number; bones: string[]; clips: ClipMeta[] };
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))) as { bones: string[]; clips: ClipMeta[] };
   let o = 8 + jsonLen + ((4 - (jsonLen % 4)) % 4);
   const nb = header.bones.length;
   const clips = new Map<string, BakedClip>();
