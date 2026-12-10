@@ -211,7 +211,7 @@ export class Input {
     if (edge(3) || edge(5)) i.cycle = 1; // Y / RB
     if (edge(4)) i.cycle = -1; // LB
     if (edge(9)) i.pausePressed = true; // start
-    if (edge(12)) { i.mapPressed = true; i.hornPressed = true; } // d-pad up: map on foot, horn in the Toyota
+    if (edge(12)) { i.mapPressed = true; i.hornPressed = true; } // d-pad up: map on foot, horn in the car
     // Vehicle: triggers accelerate / brake.
     const drive = v(7) - v(6);
     if (Math.abs(drive) > 0.05) i.throttle = drive;

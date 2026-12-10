@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "ms": 35750,
+  "ms": 36150,
   "solids": 507,
   "targets": 503,
   "buildings": 8,
@@ -17,12 +17,12 @@
     "walkSteps": 1488488,
     "shots": 42808,
     "shotEdgeRetests": 34,
-    "driveRuns": 1621,
-    "driveSteps": 275570,
+    "driveRuns": 1632,
+    "driveSteps": 277397,
     "skippedStarts": 50,
     "controllerRejects": 0,
-    "driveSkipped": 451,
-    "driveDistance": 11684.300769500118
+    "driveSkipped": 440,
+    "driveDistance": 11860.808853838093
   },
   "sabotaged": [],
   "failureCount": 0,

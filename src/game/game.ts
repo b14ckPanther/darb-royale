@@ -34,7 +34,7 @@ import { WORLD } from '../config/tuning';
 import { streetAt, nearestProject } from '../world/dressing';
 import { PLAZA } from '../world/layout';
 import { PLAZA_NAME, PROJECTS } from '../config/projects';
-import { Vehicle, loadCarAssets, type CarAssets } from '../entities/vehicle';
+import { Vehicle, loadCarAssets, CAR_NAME, type CarAssets } from '../entities/vehicle';
 
 export type Phase = 'boot' | 'menu' | 'drop' | 'play' | 'end';
 
@@ -123,7 +123,7 @@ export class Game {
     progress(0.2, 'Loading your character…');
     [this.assets, this.carAssets] = await Promise.all([
       loadCharacterAssets(),
-      loadCarAssets().catch((err) => { console.warn('[vehicle] Toyota failed to load', err); return null; }),
+      loadCarAssets().catch((err) => { console.warn('[vehicle] the car failed to load', err); return null; }),
     ]);
 
     progress(0.45, 'Building the district…');
@@ -357,8 +357,9 @@ export class Game {
       veh?.sync(alpha, dt);
       const driving = !!p.vehicle && !!veh;
       this.cam.update(dt, driving ? {
-        pos: this.cam.firstPerson ? p.renderPos : veh!.root.position, crouched: false, speed: 0, grounded: true,
-        sprinting: Math.abs(veh!.speed) > 16, swimming: false, collider: null, eye: 1.2, pivot: 1.75,
+        // first person: the driver's eyes as the model's seat has them; third person: boom from above the roof line
+        pos: this.cam.firstPerson ? veh!.eyeWorld(_eye) : veh!.root.position, crouched: false, speed: 0, grounded: true,
+        sprinting: Math.abs(veh!.speed) > 16, swimming: false, collider: null, eye: 0, pivot: 1.55,
       } : {
         pos: p.renderPos, crouched: p.motor.crouched, speed: p.motor.horizontalSpeed(), grounded: p.motor.grounded,
         sprinting: p.sprinting, swimming: p.motor.swimming, collider: p.motor.collider,
@@ -426,10 +427,10 @@ export class Game {
     const veh = this.vehicle;
     this.physics.events.drainContactForceEvents((e) => {
       if (!veh) return;
-      const h = veh.car.collider.handle;
       const a = e.collider1(), b = e.collider2();
-      if (a !== h && b !== h) return;
-      const other = this.physics.world.getCollider(a === h ? b : a);
+      const mineA = veh.car.owns(a), mineB = veh.car.owns(b);
+      if (mineA === mineB) return;
+      const other = this.physics.world.getCollider(mineA ? b : a);
       if (other) veh.onImpact(e.totalForceMagnitude(), other);
     });
     this.physics.events.drainCollisionEvents(() => {});
@@ -519,7 +520,7 @@ export class Game {
       prompt = `<kbd>E</kbd> &nbsp;Pick up <b>${own.label}</b>`;
     } else if (v && v.canEnter(p)) {
       this.interactTarget = { kind: 'vehicle' };
-      prompt = '<kbd>E</kbd> &nbsp;Drive the <b>Toyota</b>';
+      prompt = `<kbd>E</kbd> &nbsp;Drive the <b>${CAR_NAME}</b>`;
     }
     this.hud.setPrompt(prompt);
   }

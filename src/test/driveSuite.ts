@@ -13,10 +13,10 @@ interface Ctx {
 }
 
 /**
- * Drive part of the collision suite: test cars (same hull, same vehicle controller as the real Toyota) are
+ * Drive part of the collision suite: test cars (same hull, same vehicle controller as the real car) are
  * driven flat out at every building and prop from several directions. A car "passes through" when its body
  * ends a step inside a collider, or its path crosses a collider or a rendered surface.
- * Also checks the parked Toyota itself: people walk into it and shots are fired at it.
+ * Also checks the parked car itself: people walk into it and shots are fired at it.
  */
 export async function runDriveSuite(game: Game, ctx: Ctx) {
   const assets = game.carAssets;
@@ -119,7 +119,7 @@ export async function runDriveSuite(game: Game, ctx: Ctx) {
   }
   for (const s of cars) s.car.dispose();
 
-  // ---- the Toyota itself is solid: walk into it from 8 directions, shoot it from 8 directions
+  // ---- the car itself is solid: walk into it from 8 directions, shoot it from 8 directions
   const veh = game.vehicle;
   if (veh && !veh.destroyed) {
     // let it settle on its wheels first (the game loop is not running during the suite)
@@ -139,7 +139,7 @@ export async function runDriveSuite(game: Game, ctx: Ctx) {
         if (hit && hit.info?.entity !== veh && hit.dist < 0.6) { ctx.counts.driveSkipped = (ctx.counts.driveSkipped ?? 0) + 1; continue; }
       }
       ctx.counts.shots++;
-      if (!hit || hit.info?.entity !== veh) ctx.fail('shot-through-vehicle', 'Toyota', `shot ${k} did not stop on the car (hit ${hit ? hit.dist.toFixed(2) + ' m' : 'nothing'})`);
+      if (!hit || hit.info?.entity !== veh) ctx.fail('shot-through-vehicle', 'car', `shot ${k} did not stop on the car (hit ${hit ? hit.dist.toFixed(2) + ' m' : 'nothing'})`);
     }
     const walkers: { m: Motor; dx: number; dz: number }[] = [];
     for (let k = 0; k < 8; k++) {
@@ -164,7 +164,7 @@ export async function runDriveSuite(game: Game, ctx: Ctx) {
       for (const w of walkers) {
         v.set(w.m.pos.x, w.m.pos.y + 0.9, w.m.pos.z).applyMatrix4(inv);
         if (Math.abs(v.x) < half.x - 0.45 && Math.abs(v.z) < half.z - 0.55 && v.y > 0.25 && v.y < 1.0) {
-          ctx.fail('walk-through-vehicle', 'Toyota', `a walker ended up inside the car body (car-space ${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)})`);
+          ctx.fail('walk-through-vehicle', 'car', `a walker ended up inside the car body (car-space ${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)})`);
         }
       }
     }

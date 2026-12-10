@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 const tests = [
   ['wall test (walk / drive / shoot every building and prop)', 'tests/wall-test.mjs', ['--self-check']],
   ['movement smoothness', 'tests/smoothness-test.mjs', []],
-  ['Toyota drive', 'tests/drive-test.mjs', []],
+  ['Octavia drive (stance, enter, accelerate, brake, turn, reverse, exit)', 'tests/drive-test.mjs', []],
   ['weapons', 'tests/weapons-test.mjs', []],
   ['backpacks + healing items (carry limits, heal rules, cancel, inventory, bots)', 'tests/items-test.mjs', []],
   ['gamepad', 'tests/gamepad-test.mjs', []],
@@ -17,7 +17,9 @@ const tests = [
   ['weapon stays in the hands (every state, both views)', 'tests/weapon-attach-test.mjs', []],
   ['animation (feet do not slide, blends do not pop)', 'tests/animation-test.mjs', []],
   ['gait (head bob, stride, cadence, arms, start/stop)', 'tests/gait-measure.mjs', ['after']],
-  ['Toyota wheels (tyres shown, bound to physics wheels)', 'tests/wheels-test.mjs', []],
+  ['Octavia wheels (tyre, rim, brake; bound to physics wheels)', 'tests/wheels-test.mjs', []],
+  ['Octavia model files (size, parts, pivots, budgets)', 'tests/car-model-test.mjs', []],
+  ['Octavia lights + plates (follow the car\'s state)', 'tests/car-lights-test.mjs', []],
   ['flicker (black patches / NaN pixels in recorded frames)', 'tests/flicker-test.mjs', []],
   ['performance (60 fps, live match)', 'tests/perf-test.mjs', ['high']],
 ];

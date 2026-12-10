@@ -7,7 +7,8 @@ Re-read this file whenever work resumes.
 - Original browser battle royale on Darb Island. One ~250 m district, 6–8 enterable project buildings,
   streets, cover, waterfront. Player drops unarmed, loots, fights 12 bots, zone shrinks to a random building.
 - Night, dark green palette, gold light. Energy weapons, no blood, eliminations dissolve into gold light.
-- Rapier for everything: character controller on foot, vehicle controller for the Toyota, shots are physics raycasts.
+- Rapier for everything: character controller on foot, vehicle controller for the car (a Toyota until pass 5, the
+  owner's Skoda Octavia RS since), shots are physics raycasts.
 - Every wall/prop gets a collider generated from its mesh at load. Automated wall test must pass after every phase.
 - Only the user's two models (character + Toyota, plus the character animation file) and CC0 assets. No paid APIs.
 - No code copied from MyPortfolio. Only model/animation files were copied.
@@ -26,7 +27,8 @@ Re-read this file whenever work resumes.
   then 4-byte align, then float32 root-motion curves. Hip height retargeted ×(0.9856/0.9129) for the owner rig.
 - No crouch/aim/strafe clips exist, so crouch = hip drop + leg IK, aiming = spine twist + two-bone arm IK onto the weapon.
 - Bots reuse the character rig (animations fit) but wear procedural masked helmets/armor with per-bot accent light.
-- Toyota: `toyota-high.glb` near, `toyota-low.glb` for collider hull + far LOD, `toyota-interior.glb` for first person.
+- Car (pass 5): `octavia-lod0/1/2.glb`, built by `node scripts/build-car.mjs` from `car-source/`. The Toyota files and
+  every mention of it in the game are gone; the Toyota notes further down this log are history.
 - No generation API keys are set (and paid APIs are forbidden), so art is procedural + CC0 PBR textures.
 - Collision test compares the render meshes (three.js raycasts) against the physics world, so a wall with a
   missing collider is caught, not just tunnelling.
@@ -384,3 +386,112 @@ Findings worth remembering:
 ### Pass 4 status
 A and B done, one commit each. `npm test` = 18 tests, all green on the combined code (2026-11-15). Lab:
 http://127.0.0.1:5188/lab (Compare with the source animation, Backpack, Use a healing item).
+
+## Pass 5 (2026-11-15) - the Toyota is replaced by the owner's car, a 2014 Skoda Octavia RS
+
+Owner's rules: read this file first, commit after each step, keep all tests passing, no questions, long commands in the
+background, verify motion from frame sequences, end with the /lab address and a short report.
+
+Mid-pass message from the owner (after playing it): "the car looks perfect ... but the license plate must be 40-588-53
+not Darb and must be bold text (numbers)". That replaced the brief's "plates read DARB / do not copy the plate number".
+The phone numbers on the plate frame are still not reproduced (the frame line reads DARB ROYALE - DARB CITY - DARB ISLAND).
+
+### Source
+- `car-source/skoda-octavia-rs-2014.original.glb` = the supplied file, byte for byte (sha256 c90955ef...; the model test
+  checks it). 1,017,801 triangles, 164 meshes named after their MATERIAL (body05, gum12, chrome28...), millimetres, Z-up
+  under a rotated root, nose -Y, 1.46x life size, no textures, LEFT-hand drive, has a simple cabin (5 seats, dash,
+  steering wheel, tub). No author / license / URL anywhere in the file -> CREDITS says "license to be confirmed by Nour".
+- The two photos (`car-source/*.png`) are git-ignored: they show the phone numbers on the plate frame. `/lab` uses
+  `public/lab/octavia-photo.jpg`, the same photo with that strip blurred.
+
+### 1 + 2. Model pipeline (`node scripts/build-car.mjs`, needs Blender; about 20 s)
+- `scripts/car/build_octavia.py` (Blender): flatten, scale to 4.69 m, nose to glTF -Z, tyres on y = 0; table `T` gives
+  every source mesh a part + material + triangle targets + the evidence it was identified by (rendered to
+  `docs/octavia-model.md`); wheels found from the four meshes that touch the ground, every mesh inside a tyre's cylinder
+  sorted into "spins" (centred on the axle) or "brake"; three levels written. Then gltf-transform: quantize + meshopt.
+- Result: 91,486 / 20,860 / 3,708 triangles, 1.3 MB / 369 KB / 124 KB (source 36 MB). 112 / 41 / 28 primitives.
+- Nodes (close-up): `octavia` > `body` (carries the lowering) > hood, roof, sunroof_glass, door_fl/fr/rl/rr, mirror_l/r,
+  grille, grille_lower, splitter, bumper_front/rear, shell, boot, headlight_l/r, foglight_l/r, taillight_l/r,
+  plate_front/rear, badge_front/rear, badge_rs, windows, trim, wipers, underbody, cabin, steering_wheel (pivot);
+  `octavia` > wheel_fl/fr/rl/rr (pivot at the hub) > `<wheel>_spin`, `<wheel>_brake`. Far level also holds
+  `collider_lower` / `collider_upper` (convex hulls, ~110 triangles each).
+- Not in the source, added by the script: sunroof panel (cut out of the roof, tilted 4 degrees as in the photo),
+  splitter, both plates, RS plaque on the grille, headliner (so the driver does not see carbon overhead).
+- Rebuilt instead of decimated: tyres and brake discs (outline turned round the axle), grille slats (box bars).
+
+Findings worth remembering:
+- Blender's Data Transfer modifier did NOT carry custom normals onto the decimated meshes here (result identical to
+  plain smooth shading: creases smeared, panels blotchy). `transfer_normals` does it by hand: nearest source triangles
+  per vertex, each face picks the one facing its own way, barycentric corner normals.
+- The exporter turns a pivot's Blender-local Z into glTF-local Y (steering column axis = local +Y in three).
+- Blender renames a new material to `chrome.001` if the imported file already has `chrome`: source materials are
+  renamed `src:*` first.
+- Collapse decimation cannot thin out a drilled brake disc (hundreds of holes = islands) or tread blocks.
+- gltf-transform skips UV quantization when UVs leave 0..1: carbon UVs are metres / 5.12 + 0.5.
+- three.js (r163+) ignores `material.envMapIntensity` for `scene.environment`. A gloss black part mirrors the sky at
+  full strength. `CarLook.setEnvironment` hands the scene's environment to each car material instead.
+
+### 3. Look (`src/entities/carMaterials.ts`), matched against the photo in `/lab`
+- paint 0x0a2890 metal 0.66 rough 0.34 + clearcoat (no flake map: the paint meshes have no UVs); carbon = generated 2x2 twill, 256 px tile =
+  12 mm of cloth (3 mm tows), satin; gloss black mirror caps / trim; `grille_black`, `splitter_black`, `smoked_chrome`
+  (headlight insides) are separate so each can be dulled on its own; black rims, red calipers.
+- Lamps (`CarLook.levels`): off / parked / day / on, + brake, + reverse. Parts: lamp_drl (strip), lamp_head (projector),
+  lamp_amber (corner), lamp_fog, lamp_tail (C-shaped guide), lamp_brake (LED row), lamp_reverse. `Vehicle.lightState()`:
+  destroyed = off, empty = parked, driven = on; brake = foot brake or handbrake while moving; reverse = rolling back
+  or reverse selected at a standstill.
+- Plates: canvas texture, stroke-drawn condensed bold digits, 40-588-53, blue band "IL", on both plates.
+- Ride height: body lowered until each arch overlaps its tyre by 12 mm: 43 mm front, 26 mm rear.
+
+### 4. In the game (`src/entities/vehicle.ts`, `carModel.ts`)
+- `CAR`: 1,390 kg, front-wheel drive, engine 7,400 N + 40% with boost (boost follows the throttle with lag), top
+  26 m/s, brake 125, suspension rest 0.22 / stiffness 62 / travel 0.13, centre of mass 0.16 m ahead of the middle.
+  Wheelbase 2.696 m, track 1.501 m, wheel radius 0.333 m come from the model.
+- The hard points are set so that the car STANDING STILL sits exactly as modelled: the controller's spring force is
+  stiffness x compression x chassis mass, so a wheel with weight share s settles g*s/stiffness short of free length.
+- Collider = the two hulls from the model (body to the window line, cabin), floor clamped to 0.19 m. `CarBody.owns()` /
+  `setEnabled()` replace direct use of `car.collider`.
+- Three levels by camera distance (20/24 m, 58/66 m hysteresis). Wheel holder = steer + camber + suspension; inside it
+  `wheelSpin[i]` rolls; the caliper hangs on the holder.
+- Driver: `points.hip` found by probing the seat mesh under the steering wheel; rig leaned back 12 degrees and shifted
+  so the hip joints land there; feet to the footwell and hands to the rim by two-bone IK (`Vehicle.seatRig`, also used
+  by the replay). First person: eye height from the model, glass goes clear from inside, lamp glare hidden.
+- Replay: `Vehicle.record` / `showRecorded` store and show wheel roll, steering, suspension and lamps per frame (the
+  replay used to show a car gliding on still wheels).
+- Engine sound (`CarEngine` in `src/audio/beds.ts`): turbo four - whistle + air rush with boost, diverter-valve burst
+  when the throttle shuts on boost, exhaust crackle on an upshift, six-speed mapping.
+- Crash damage: hp 440, smoke from the engine bay below 45%, darker below 20%.
+- Exit spots are beside the driver's door first; entering is measured from the car's side, not its centre.
+
+### Lab (`/lab`)
+Turntable, Lights (as the car decides / off / parked / daytime / night, brake, reverse), Steering, Wheel spin, Detail
+level, Light on the car (studio / daylight), Car camera (orbit / front as in the photo / side by side with the photo /
+driver's seat). The photo camera was worked out from the photo: 0.73 m up, 4.3 m from the nose, 21.4 degrees (50 mm).
+`node tests/car-shots.mjs` writes stills to `artifacts/shots/car/`.
+
+### Tests added / changed
+`tests/car-model-test.mjs` (no browser), `tests/car-lights-test.mjs`, `tests/wheels-test.mjs` (rewritten for
+tyre / rim / brake and the spin holder), `tests/drive-test.mjs` (+ stands at the modelled ride height, two hulls).
+
+### Measured (2026-11-15, Apple M5 Pro, headless Chromium on the real GPU)
+- Triangles: source 1,017,801 -> 91,486 close-up / 20,860 middle / 3,708 far (+ 220 in the two collider hulls).
+  Files: 35.6 MB -> 1.34 MB / 382 KB / 128 KB.
+- Drive: 0-50 km/h 2.1 s (27 / 49 / 64 / 75 km/h after 1 / 2 / 3 / 4 s), top about 92; 79 -> 0 km/h in 22.4 m (the
+  real car needs about 36 m from 100, which is the same deceleration); reverse 22 km/h; stands 4 mm off its modelled
+  height. The drive test's sprint was cut from 7 s to 4.5 s: the faster car ran out of the 120 m clear lane and the old
+  "braking distance" was a crash.
+- Wall test: PASS; drive part 1,632 runs, 11.9 km flat out with the new hulls, car walked into and shot at.
+- Performance (`tests/perf-test.mjs high`): 60 fps in all five scenarios at 1440x900 and at MacBook retina
+  (2268x1473 canvas), driving included; with vsync off, driving runs at 169 fps on the retina canvas.
+- `npm test` = 20 tests.
+
+### Not done / not verified (pass 5)
+- License of the model: unknown. The 36 MB source is committed; do not publish the repository before it is confirmed.
+- Nobody has LISTENED to the engine (turbo whistle, valve, crackle): asserted by numbers only.
+- Photo match is by eye in `/lab`: paint is a little brighter and more saturated than the photo in daylight, the game has
+  no wet ground or surroundings to reflect, the headlight internals are simplified, the RS plaque and the emblem are
+  stand-ins drawn in code, the splitter is a plain lip (the real one has its own profile).
+- Doors, hood and boot are separate named parts but do not open; mirrors show the environment, not a reflection of the
+  scene; no indicators.
+- Driver: clip is the old "drive" sit with hands and feet placed by IK; passengers / bots do not use the car.
+- First person: the mouse looks round the cabin; there is no head bob or gauge cluster (the model has no instruments).
+- Paint has no flake texture (the paint meshes carry no UVs).

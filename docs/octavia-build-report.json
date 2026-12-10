@@ -1,0 +1,1574 @@
+{
+ "source": {
+  "file": "skoda-octavia-rs-2014.original.glb",
+  "triangles": 1017801,
+  "meshes": 164,
+  "bytes": 35638856
+ },
+ "scale": 0.6849081649365539,
+ "length": 4.69,
+ "rideDrop": 0.03403015780972085,
+ "dropFront": 0.04320099008083343,
+ "dropRear": 0.026335885643959046,
+ "archGaps": [
+  0.031200990080833435,
+  0.031200990080833435,
+  0.014335885643959045,
+  0.014335885643959045
+ ],
+ "wheelRadius": 0.3333687037229538,
+ "wheelbase": 2.6957950592041016,
+ "trackFront": 1.500940978527069,
+ "trackRear": 1.5009406805038452,
+ "tyreWidth": 0.23781609535217285,
+ "unidentified": [],
+ "lods": [
+  {
+   "lod": 0,
+   "triangles": 91486,
+   "parts": {
+    "badge_front": 620,
+    "badge_rear": 1419,
+    "badge_rs": 2,
+    "boot": 3010,
+    "bumper_front": 3999,
+    "bumper_rear": 4099,
+    "cabin": 6471,
+    "door_fl": 1329,
+    "door_fr": 1328,
+    "door_rl": 1329,
+    "door_rr": 1329,
+    "foglight_l": 363,
+    "foglight_r": 363,
+    "grille": 2388,
+    "grille_lower": 3668,
+    "headlight_l": 2903,
+    "headlight_r": 2903,
+    "hood": 2499,
+    "mirror_l": 928,
+    "mirror_r": 928,
+    "plate_front": 12,
+    "plate_rear": 12,
+    "roof": 1518,
+    "shell": 10799,
+    "splitter": 348,
+    "steering_wheel": 632,
+    "sunroof_glass": 588,
+    "taillight_l": 2417,
+    "taillight_r": 2416,
+    "trim": 2539,
+    "underbody": 1300,
+    "wheel_fl": 6207,
+    "wheel_fr": 6205,
+    "wheel_rl": 6209,
+    "wheel_rr": 6206,
+    "windows": 1850,
+    "wipers": 398
+   },
+   "colliderTriangles": 0,
+   "bytes": 1337328,
+   "primitives": 112
+  },
+  {
+   "lod": 1,
+   "triangles": 20860,
+   "parts": {
+    "body": 15204,
+    "wheel_fl": 1416,
+    "wheel_fr": 1415,
+    "wheel_rl": 1415,
+    "wheel_rr": 1414
+   },
+   "colliderTriangles": 0,
+   "bytes": 382068,
+   "primitives": 44
+  },
+  {
+   "lod": 2,
+   "triangles": 3708,
+   "parts": {
+    "body": 2818,
+    "wheel_fl": 224,
+    "wheel_fr": 223,
+    "wheel_rl": 224,
+    "wheel_rr": 223
+   },
+   "colliderTriangles": 220,
+   "bytes": 128040,
+   "primitives": 27
+  }
+ ],
+ "parts": [
+  {
+   "source": "black00",
+   "sourceMaterial": "black",
+   "sourceTriangles": 32,
+   "part": "grille",
+   "material": "satin_black",
+   "kept": [
+    32,
+    32,
+    12
+   ],
+   "why": "box closing the grille opening from behind"
+  },
+  {
+   "source": "black01",
+   "sourceMaterial": "black",
+   "sourceTriangles": 80,
+   "part": "grille",
+   "material": "satin_black",
+   "kept": [
+    80,
+    0,
+    0
+   ],
+   "why": "shelf behind the top of the grille"
+  },
+  {
+   "source": "black02",
+   "sourceMaterial": "black",
+   "sourceTriangles": 132,
+   "part": "windows",
+   "material": "frit",
+   "kept": [
+    132,
+    132,
+    0
+   ],
+   "why": "black border printed on the windscreen"
+  },
+  {
+   "source": "black03",
+   "sourceMaterial": "black",
+   "sourceTriangles": 548,
+   "part": "windows",
+   "material": "frit",
+   "kept": [
+    548,
+    200,
+    0
+   ],
+   "why": "black border and heater band on the rear window"
+  },
+  {
+   "source": "black04",
+   "sourceMaterial": "black",
+   "sourceTriangles": 948,
+   "part": "underbody",
+   "material": "satin_black",
+   "kept": [
+    600,
+    300,
+    100
+   ],
+   "why": "floor and wheel arch liners"
+  },
+  {
+   "source": "black05",
+   "sourceMaterial": "black",
+   "sourceTriangles": 1088,
+   "part": "underbody",
+   "material": "satin_black",
+   "kept": [
+    300,
+    0,
+    0
+   ],
+   "why": "inside of the exhaust cut-outs"
+  },
+  {
+   "source": "body00",
+   "sourceMaterial": "body",
+   "sourceTriangles": 9964,
+   "part": "door_f_l/_r",
+   "material": "paint",
+   "kept": [
+    2499,
+    650,
+    149
+   ],
+   "why": "two mirrored panels between the front arch and the B pillar, below the front side glass"
+  },
+  {
+   "source": "body01",
+   "sourceMaterial": "body",
+   "sourceTriangles": 3552,
+   "part": "roof",
+   "material": "carbon",
+   "kept": [
+    1300,
+    380,
+    80
+   ],
+   "why": "top panel between the windscreen and the rear window"
+  },
+  {
+   "source": "body02",
+   "sourceMaterial": "body",
+   "sourceTriangles": 11052,
+   "part": "door_r_l/_r",
+   "material": "paint",
+   "kept": [
+    2500,
+    649,
+    150
+   ],
+   "why": "two panels between the B pillar and the rear arch"
+  },
+  {
+   "source": "body03",
+   "sourceMaterial": "body",
+   "sourceTriangles": 6588,
+   "part": "door_l/_r",
+   "material": "paint",
+   "kept": [
+    316,
+    0,
+    0
+   ],
+   "why": "four small grips on the door skins at belt height"
+  },
+  {
+   "source": "body04",
+   "sourceMaterial": "body",
+   "sourceTriangles": 4354,
+   "part": "mirror_l/_r",
+   "material": "gloss_black",
+   "kept": [
+    558,
+    158,
+    40
+   ],
+   "why": "shells on stalks outboard of the A pillars: mirror caps (blue in the model, gloss black on the real car)"
+  },
+  {
+   "source": "body05",
+   "sourceMaterial": "body",
+   "sourceTriangles": 11572,
+   "part": "hood",
+   "material": "carbon",
+   "kept": [
+    2499,
+    600,
+    120
+   ],
+   "why": "one panel from the grille to the windscreen base, between the fender tops"
+  },
+  {
+   "source": "body06",
+   "sourceMaterial": "body",
+   "sourceTriangles": 19848,
+   "part": "shell",
+   "material": "paint",
+   "kept": [
+    3999,
+    1049,
+    230
+   ],
+   "why": "left body side: A pillar, sill, rear quarter"
+  },
+  {
+   "source": "body07",
+   "sourceMaterial": "body",
+   "sourceTriangles": 21940,
+   "part": "shell",
+   "material": "paint",
+   "kept": [
+    4000,
+    1050,
+    229
+   ],
+   "why": "right body side"
+  },
+  {
+   "source": "body08",
+   "sourceMaterial": "body",
+   "sourceTriangles": 4192,
+   "part": "boot",
+   "material": "paint",
+   "kept": [
+    950,
+    280,
+    59
+   ],
+   "why": "upper tailgate skin under the rear window"
+  },
+  {
+   "source": "body09",
+   "sourceMaterial": "body",
+   "sourceTriangles": 32270,
+   "part": "bumper_rear",
+   "material": "paint",
+   "kept": [
+    3000,
+    800,
+    190
+   ],
+   "why": "rear bumper"
+  },
+  {
+   "source": "body10",
+   "sourceMaterial": "body",
+   "sourceTriangles": 4072,
+   "part": "boot",
+   "material": "paint",
+   "kept": [
+    760,
+    219,
+    50
+   ],
+   "why": "lower tailgate skin with the plate recess"
+  },
+  {
+   "source": "body11",
+   "sourceMaterial": "body",
+   "sourceTriangles": 15492,
+   "part": "shell",
+   "material": "paint",
+   "kept": [
+    2800,
+    760,
+    160
+   ],
+   "why": "front fenders, both sides"
+  },
+  {
+   "source": "body12",
+   "sourceMaterial": "material",
+   "sourceTriangles": 2809,
+   "part": "grille_lower",
+   "material": "grille_black",
+   "kept": [
+    1300,
+    179,
+    0
+   ],
+   "why": "honeycomb in the centre lower intake"
+  },
+  {
+   "source": "body15",
+   "sourceMaterial": "body",
+   "sourceTriangles": 24280,
+   "part": "bumper_front",
+   "material": "paint",
+   "kept": [
+    3999,
+    950,
+    209
+   ],
+   "why": "front bumper"
+  },
+  {
+   "source": "body16",
+   "sourceMaterial": "body",
+   "sourceTriangles": 8480,
+   "part": "boot",
+   "material": "paint",
+   "kept": [
+    1300,
+    240,
+    40
+   ],
+   "why": "lip spoiler on the tailgate edge"
+  },
+  {
+   "source": "chrome00",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 7648,
+   "part": "trim",
+   "material": "gloss_black",
+   "kept": [
+    800,
+    240,
+    0
+   ],
+   "why": "strip round the side windows (chrome in the model; the RS has black window trim)"
+  },
+  {
+   "source": "chrome01",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 140,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    80,
+    0,
+    0
+   ],
+   "why": "dividers between the brake cells"
+  },
+  {
+   "source": "chrome02",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 24334,
+   "part": "taillight_l/_r",
+   "material": "lamp_brake",
+   "kept": [
+    599,
+    59,
+    12
+   ],
+   "why": "row of six cells along the top of the tail light: brake lamp"
+  },
+  {
+   "source": "chrome03",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 960,
+   "part": "taillight_l/_r",
+   "material": "lamp_brake",
+   "kept": [
+    240,
+    0,
+    0
+   ],
+   "why": "the six LEDs in those cells"
+  },
+  {
+   "source": "chrome04",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 480,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    198,
+    0,
+    0
+   ],
+   "why": "inner reflector bowl"
+  },
+  {
+   "source": "chrome05",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 5856,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    500,
+    0,
+    0
+   ],
+   "why": "ribs on the headlight floor"
+  },
+  {
+   "source": "chrome06",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 764,
+   "part": "mirror_l/_r",
+   "material": "gloss_black",
+   "kept": [
+    200,
+    0,
+    0
+   ],
+   "why": "strip across the mirror cap (indicator lens)"
+  },
+  {
+   "source": "chrome07",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 5719,
+   "part": "badge_front",
+   "material": "gloss_black",
+   "kept": [
+    500,
+    60,
+    0
+   ],
+   "why": "round emblem on the nose of the hood (black on the real car)"
+  },
+  {
+   "source": "chrome08",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 25104,
+   "part": "headlight_l/_r",
+   "material": "lamp_drl",
+   "kept": [
+    900,
+    160,
+    160
+   ],
+   "why": "ribbed light guide along the bottom edge of the headlight: the white strip"
+  },
+  {
+   "source": "chrome09",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 640,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    200,
+    0,
+    0
+   ],
+   "why": "trim lines on the inner edge"
+  },
+  {
+   "source": "chrome10",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 184,
+   "part": "grille_lower",
+   "material": "grille_black",
+   "kept": [
+    184,
+    0,
+    0
+   ],
+   "why": "upright in the centre intake, left"
+  },
+  {
+   "source": "chrome11",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 184,
+   "part": "grille_lower",
+   "material": "grille_black",
+   "kept": [
+    184,
+    0,
+    0
+   ],
+   "why": "upright in the centre intake, right"
+  },
+  {
+   "source": "chrome12",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 2304,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    300,
+    59,
+    0
+   ],
+   "why": "ring round the projector lens"
+  },
+  {
+   "source": "chrome13",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 742,
+   "part": "mirror_l/_r",
+   "material": "mirror",
+   "kept": [
+    198,
+    60,
+    0
+   ],
+   "why": "the mirror glass"
+  },
+  {
+   "source": "chrome14",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 320,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    120,
+    0,
+    0
+   ],
+   "why": "reflector step behind the projector"
+  },
+  {
+   "source": "chrome15",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 192,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    94,
+    0,
+    0
+   ],
+   "why": "two bands over the corner reflector"
+  },
+  {
+   "source": "chrome16",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 1927,
+   "part": "badge_rear",
+   "material": "chrome",
+   "kept": [
+    350,
+    0,
+    0
+   ],
+   "why": "lettering on the tailgate, left"
+  },
+  {
+   "source": "chrome17",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 5719,
+   "part": "badge_rear",
+   "material": "chrome",
+   "kept": [
+    500,
+    60,
+    0
+   ],
+   "why": "round emblem on the tailgate"
+  },
+  {
+   "source": "chrome18",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 6752,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    399,
+    0,
+    0
+   ],
+   "why": "trim round the clear window"
+  },
+  {
+   "source": "chrome19",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 4064,
+   "part": "taillight_l/_r",
+   "material": "lamp_reverse",
+   "kept": [
+    298,
+    38,
+    8
+   ],
+   "why": "lower reflector behind the clear window: reversing lamp"
+  },
+  {
+   "source": "chrome20",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 864,
+   "part": "taillight_l/_r",
+   "material": "chrome",
+   "kept": [
+    198,
+    0,
+    0
+   ],
+   "why": "upper reflector behind the clear window (indicator, not driven by the game)"
+  },
+  {
+   "source": "chrome21",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 80,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    80,
+    0,
+    0
+   ],
+   "why": "divider between those two reflectors"
+  },
+  {
+   "source": "chrome22",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 2722,
+   "part": "badge_rear",
+   "material": "chrome",
+   "kept": [
+    449,
+    0,
+    0
+   ],
+   "why": "lettering on the tailgate, right"
+  },
+  {
+   "source": "chrome23",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 5024,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    298,
+    0,
+    0
+   ],
+   "why": "frame of the clear window"
+  },
+  {
+   "source": "chrome24",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 3342,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    248,
+    0,
+    0
+   ],
+   "why": "reflector strip at the bottom of the tail light"
+  },
+  {
+   "source": "chrome25",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 21780,
+   "part": "taillight_l/_r",
+   "material": "chrome_dark",
+   "kept": [
+    599,
+    158,
+    39
+   ],
+   "why": "tail light body"
+  },
+  {
+   "source": "chrome26",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 92,
+   "part": "cabin",
+   "material": "mirror",
+   "kept": [
+    92,
+    0,
+    0
+   ],
+   "why": "rear-view mirror glass"
+  },
+  {
+   "source": "chrome27",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 6256,
+   "part": "headlight_l/_r",
+   "material": "smoked_chrome",
+   "kept": [
+    499,
+    99,
+    0
+   ],
+   "why": "headlight bezel"
+  },
+  {
+   "source": "chrome28",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 20480,
+   "part": "headlight_l/_r",
+   "material": "lamp_amber",
+   "kept": [
+    699,
+    79,
+    16
+   ],
+   "why": "fine reflector grid in the outer corner of the headlight: the amber corner"
+  },
+  {
+   "source": "chrome29",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 1376,
+   "part": "foglight_l/_r",
+   "material": "lamp_fog",
+   "kept": [
+    300,
+    58,
+    12
+   ],
+   "why": "reflector blocks in the upper part of the outer lower intakes: fog / cornering lights"
+  },
+  {
+   "source": "chrome30",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 1904,
+   "part": "underbody",
+   "material": "chrome",
+   "kept": [
+    400,
+    80,
+    0
+   ],
+   "why": "two exhaust trims in the diffuser"
+  },
+  {
+   "source": "d_glass00",
+   "sourceMaterial": "d_glass",
+   "sourceTriangles": 690,
+   "part": "windows",
+   "material": "glass",
+   "kept": [
+    690,
+    300,
+    100
+   ],
+   "why": "side windows"
+  },
+  {
+   "source": "d_glass01",
+   "sourceMaterial": "d_glass",
+   "sourceTriangles": 264,
+   "part": "windows",
+   "material": "glass",
+   "kept": [
+    264,
+    120,
+    40
+   ],
+   "why": "rear window"
+  },
+  {
+   "source": "d_glass02",
+   "sourceMaterial": "d_glass",
+   "sourceTriangles": 216,
+   "part": "windows",
+   "material": "glass_windshield",
+   "kept": [
+    216,
+    120,
+    40
+   ],
+   "why": "windscreen"
+  },
+  {
+   "source": "d_glass03",
+   "sourceMaterial": "d_glass",
+   "sourceTriangles": 896,
+   "part": "headlight_l/_r",
+   "material": "lamp_head",
+   "kept": [
+    300,
+    80,
+    16
+   ],
+   "why": "projector lens (the dipped beam)"
+  },
+  {
+   "source": "glass00",
+   "sourceMaterial": "glass",
+   "sourceTriangles": 6480,
+   "part": "headlight_l/_r",
+   "material": "lens_clear",
+   "kept": [
+    698,
+    200,
+    60
+   ],
+   "why": "clear cover over each headlight"
+  },
+  {
+   "source": "glass01",
+   "sourceMaterial": "glass",
+   "sourceTriangles": 908,
+   "part": "taillight_l/_r",
+   "material": "lens_clear",
+   "kept": [
+    198,
+    60,
+    0
+   ],
+   "why": "clear window in the middle of the tail light"
+  },
+  {
+   "source": "glass02",
+   "sourceMaterial": "glass",
+   "sourceTriangles": 28,
+   "part": "foglight_l/_r",
+   "material": "lens_clear",
+   "kept": [
+    28,
+    28,
+    0
+   ],
+   "why": "flat cover over the fog light"
+  },
+  {
+   "source": "gum",
+   "sourceMaterial": "material",
+   "sourceTriangles": 35040,
+   "part": "grille",
+   "material": "grille_black",
+   "kept": [
+    680,
+    200,
+    0
+   ],
+   "why": "left half of the vertical slats inside the grille frame (rebuilt, see build_slats)"
+  },
+  {
+   "source": "gum00",
+   "sourceMaterial": "material",
+   "sourceTriangles": 5216,
+   "part": "grille",
+   "material": "grille_black",
+   "kept": [
+    848,
+    240,
+    60
+   ],
+   "why": "grille frame"
+  },
+  {
+   "source": "gum01",
+   "sourceMaterial": "material",
+   "sourceTriangles": 38466,
+   "part": "grille",
+   "material": "grille_black",
+   "kept": [
+    748,
+    220,
+    0
+   ],
+   "why": "right half of the vertical slats (rebuilt)"
+  },
+  {
+   "source": "gum02",
+   "sourceMaterial": "material",
+   "sourceTriangles": 2924,
+   "part": "trim",
+   "material": "satin_black",
+   "kept": [
+    500,
+    160,
+    0
+   ],
+   "why": "window seals"
+  },
+  {
+   "source": "gum03",
+   "sourceMaterial": "material",
+   "sourceTriangles": 12928,
+   "part": "trim",
+   "material": "gloss_black",
+   "kept": [
+    400,
+    160,
+    40
+   ],
+   "why": "B pillar covers"
+  },
+  {
+   "source": "gum04",
+   "sourceMaterial": "material",
+   "sourceTriangles": 960,
+   "part": "trim",
+   "material": "satin_black",
+   "kept": [
+    240,
+    60,
+    0
+   ],
+   "why": "divider bar in the rear door glass"
+  },
+  {
+   "source": "gum05",
+   "sourceMaterial": "material",
+   "sourceTriangles": 6741,
+   "part": "wipers",
+   "material": "satin_black",
+   "kept": [
+    199,
+    0,
+    0
+   ],
+   "why": "wiper, left"
+  },
+  {
+   "source": "gum06",
+   "sourceMaterial": "material",
+   "sourceTriangles": 6741,
+   "part": "wipers",
+   "material": "satin_black",
+   "kept": [
+    199,
+    0,
+    0
+   ],
+   "why": "wiper, right"
+  },
+  {
+   "source": "gum07",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1024,
+   "part": "trim",
+   "material": "satin_black",
+   "kept": [
+    399,
+    100,
+    0
+   ],
+   "why": "scuttle panel under the windscreen"
+  },
+  {
+   "source": "gum08",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1296,
+   "part": "trim",
+   "material": "satin_black",
+   "kept": [
+    200,
+    39,
+    0
+   ],
+   "why": "roof aerial"
+  },
+  {
+   "source": "gum09",
+   "sourceMaterial": "material",
+   "sourceTriangles": 4846,
+   "part": "mirror_l/_r",
+   "material": "satin_black",
+   "kept": [
+    300,
+    78,
+    0
+   ],
+   "why": "lower mirror shell"
+  },
+  {
+   "source": "gum10",
+   "sourceMaterial": "material",
+   "sourceTriangles": 7788,
+   "part": "mirror_l/_r",
+   "material": "satin_black",
+   "kept": [
+    500,
+    158,
+    39
+   ],
+   "why": "mirror body and stalk"
+  },
+  {
+   "source": "gum11",
+   "sourceMaterial": "material",
+   "sourceTriangles": 228,
+   "part": "mirror_l/_r",
+   "material": "satin_black",
+   "kept": [
+    100,
+    0,
+    0
+   ],
+   "why": "seam piece under the mirror"
+  },
+  {
+   "source": "gum12",
+   "sourceMaterial": "material",
+   "sourceTriangles": 896,
+   "part": "headlight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    300,
+    78,
+    0
+   ],
+   "why": "headlight floor"
+  },
+  {
+   "source": "gum13",
+   "sourceMaterial": "material",
+   "sourceTriangles": 628,
+   "part": "headlight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    300,
+    80,
+    0
+   ],
+   "why": "headlight surround"
+  },
+  {
+   "source": "gum14",
+   "sourceMaterial": "material",
+   "sourceTriangles": 540,
+   "part": "badge_front",
+   "material": "satin_black",
+   "kept": [
+    120,
+    0,
+    0
+   ],
+   "why": "disc behind the front emblem"
+  },
+  {
+   "source": "gum15",
+   "sourceMaterial": "material",
+   "sourceTriangles": 712,
+   "part": "grille_lower",
+   "material": "grille_black",
+   "kept": [
+    300,
+    268,
+    0
+   ],
+   "why": "bars across the centre intake"
+  },
+  {
+   "source": "gum16",
+   "sourceMaterial": "material",
+   "sourceTriangles": 228,
+   "part": "headlight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    120,
+    0,
+    0
+   ],
+   "why": "shade over the inner reflector"
+  },
+  {
+   "source": "gum18",
+   "sourceMaterial": "material",
+   "sourceTriangles": 60,
+   "part": "headlight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    60,
+    0,
+    0
+   ],
+   "why": "small cover behind the projector"
+  },
+  {
+   "source": "gum19",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1296,
+   "part": "headlight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    398,
+    78,
+    0
+   ],
+   "why": "projector shroud"
+  },
+  {
+   "source": "gum20",
+   "sourceMaterial": "material",
+   "sourceTriangles": 540,
+   "part": "badge_rear",
+   "material": "satin_black",
+   "kept": [
+    120,
+    0,
+    0
+   ],
+   "why": "disc behind the rear emblem"
+  },
+  {
+   "source": "gum21",
+   "sourceMaterial": "material",
+   "sourceTriangles": 14960,
+   "part": "taillight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    300,
+    80,
+    0
+   ],
+   "why": "tail light edge"
+  },
+  {
+   "source": "gum22",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1407,
+   "part": "cabin",
+   "material": "interior_dark",
+   "kept": [
+    250,
+    0,
+    0
+   ],
+   "why": "rear-view mirror housing"
+  },
+  {
+   "source": "gum23",
+   "sourceMaterial": "material",
+   "sourceTriangles": 632,
+   "part": "steering_wheel",
+   "material": "interior_dark",
+   "kept": [
+    632,
+    0,
+    0
+   ],
+   "why": "ring on a column in front of the left seat (the car is left-hand drive)"
+  },
+  {
+   "source": "gum24",
+   "sourceMaterial": "material",
+   "sourceTriangles": 3174,
+   "part": "cabin",
+   "material": "interior",
+   "kept": [
+    1199,
+    260,
+    0
+   ],
+   "why": "dashboard"
+  },
+  {
+   "source": "gum25",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1692,
+   "part": "cabin",
+   "material": "interior_dark",
+   "kept": [
+    900,
+    260,
+    0
+   ],
+   "why": "cabin floor and bulkheads"
+  },
+  {
+   "source": "gum26",
+   "sourceMaterial": "material",
+   "sourceTriangles": 12080,
+   "part": "cabin",
+   "material": "seat",
+   "kept": [
+    2400,
+    450,
+    0
+   ],
+   "why": "five seats"
+  },
+  {
+   "source": "gum27",
+   "sourceMaterial": "material",
+   "sourceTriangles": 112,
+   "part": "cabin",
+   "material": "interior",
+   "kept": [
+    112,
+    112,
+    0
+   ],
+   "why": "inner door panels"
+  },
+  {
+   "source": "gum28",
+   "sourceMaterial": "material",
+   "sourceTriangles": 3156,
+   "part": "grille_lower",
+   "material": "grille_black",
+   "kept": [
+    1400,
+    260,
+    39
+   ],
+   "why": "frames and honeycomb of the three lower intakes"
+  },
+  {
+   "source": "gum29",
+   "sourceMaterial": "material",
+   "sourceTriangles": 1146,
+   "part": "foglight_l/_r",
+   "material": "satin_black",
+   "kept": [
+    398,
+    0,
+    0
+   ],
+   "why": "fog light housing"
+  },
+  {
+   "source": "gum30",
+   "sourceMaterial": "material",
+   "sourceTriangles": 7896,
+   "part": "grille_lower",
+   "material": "satin_black",
+   "kept": [
+    300,
+    0,
+    0
+   ],
+   "why": "box in the middle of the centre intake (radar sensor housing)"
+  },
+  {
+   "source": "gum31",
+   "sourceMaterial": "material",
+   "sourceTriangles": 6480,
+   "part": "bumper_rear",
+   "material": "satin_black",
+   "kept": [
+    599,
+    160,
+    39
+   ],
+   "why": "rear diffuser"
+  },
+  {
+   "source": "o_glass00",
+   "sourceMaterial": "o_glass",
+   "sourceTriangles": 920,
+   "part": "headlight_l/_r",
+   "material": "lamp_amber",
+   "kept": [
+    120,
+    0,
+    0
+   ],
+   "why": "orange bulb in front of that corner reflector"
+  },
+  {
+   "source": "r_glass00",
+   "sourceMaterial": "r_glass",
+   "sourceTriangles": 768,
+   "part": "bumper_rear",
+   "material": "reflector_red",
+   "kept": [
+    200,
+    40,
+    0
+   ],
+   "why": "two red reflectors low in the rear bumper"
+  },
+  {
+   "source": "r_glass01",
+   "sourceMaterial": "r_glass",
+   "sourceTriangles": 4416,
+   "part": "taillight_l/_r",
+   "material": "lens_red",
+   "kept": [
+    598,
+    200,
+    56
+   ],
+   "why": "red cover of each tail light"
+  },
+  {
+   "source": "red00",
+   "sourceMaterial": "material_9",
+   "sourceTriangles": 2496,
+   "part": "bumper_rear",
+   "material": "reflector_red",
+   "kept": [
+    300,
+    60,
+    0
+   ],
+   "why": "red strip across the diffuser"
+  },
+  {
+   "source": "silver00",
+   "sourceMaterial": "silver",
+   "sourceTriangles": 7136,
+   "part": "taillight_l/_r",
+   "material": "lamp_tail",
+   "kept": [
+    698,
+    118,
+    23
+   ],
+   "why": "C-shaped light guide round the tail light: the tail lamp"
+  }
+ ],
+ "wheelParts": [
+  {
+   "source": "chrome31",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 3360,
+   "role": "rim lip",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    300,
+    60,
+    0
+   ]
+  },
+  {
+   "source": "chrome32",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 8000,
+   "role": "rim edge ring",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    160,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "chrome33",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 4380,
+   "role": "hub",
+   "material": "disc",
+   "spins": true,
+   "kept": [
+    160,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "chrome34",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 2274,
+   "role": "caliper bridge",
+   "material": "chrome_dark",
+   "spins": false,
+   "kept": [
+    120,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "chrome35",
+   "sourceMaterial": "chrome",
+   "sourceTriangles": 1714,
+   "role": "cap emblem",
+   "material": "chrome",
+   "spins": true,
+   "kept": [
+    160,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "gum33",
+   "sourceMaterial": "material",
+   "sourceTriangles": 28894,
+   "role": "tyre",
+   "material": "rubber",
+   "spins": true,
+   "kept": [
+    1216,
+    528,
+    144
+   ]
+  },
+  {
+   "source": "gum34",
+   "sourceMaterial": "material",
+   "sourceTriangles": 412,
+   "role": "brake line",
+   "material": "satin_black",
+   "spins": false,
+   "kept": [
+    60,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "gum35",
+   "sourceMaterial": "material",
+   "sourceTriangles": 776,
+   "role": "brake hose bracket",
+   "material": "satin_black",
+   "spins": false,
+   "kept": [
+    80,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "red01",
+   "sourceMaterial": "material_9",
+   "sourceTriangles": 9184,
+   "role": "brake caliper",
+   "material": "caliper",
+   "spins": false,
+   "kept": [
+    360,
+    60,
+    0
+   ]
+  },
+  {
+   "source": "rim_black0",
+   "sourceMaterial": "rim_black",
+   "sourceTriangles": 6240,
+   "role": "rim barrel",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    480,
+    120,
+    0
+   ]
+  },
+  {
+   "source": "rim_black1",
+   "sourceMaterial": "rim_black",
+   "sourceTriangles": 21620,
+   "role": "rim face",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    1999,
+    480,
+    80
+   ]
+  },
+  {
+   "source": "rim_black2",
+   "sourceMaterial": "rim_black",
+   "sourceTriangles": 1937,
+   "role": "rim centre",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    199,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "rim_black3",
+   "sourceMaterial": "rim_black",
+   "sourceTriangles": 54,
+   "role": "centre cap",
+   "material": "rim",
+   "spins": true,
+   "kept": [
+    54,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "silver01",
+   "sourceMaterial": "silver",
+   "sourceTriangles": 1530,
+   "role": "wheel bolts",
+   "material": "chrome_dark",
+   "spins": true,
+   "kept": [
+    199,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "silver02",
+   "sourceMaterial": "silver",
+   "sourceTriangles": 176,
+   "role": "caliper pin",
+   "material": "chrome_dark",
+   "spins": false,
+   "kept": [
+    80,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "silver03",
+   "sourceMaterial": "silver",
+   "sourceTriangles": 1052,
+   "role": "caliper pad carrier",
+   "material": "chrome_dark",
+   "spins": false,
+   "kept": [
+    100,
+    0,
+    0
+   ]
+  },
+  {
+   "source": "silver04",
+   "sourceMaterial": "silver",
+   "sourceTriangles": 25772,
+   "role": "brake disc",
+   "material": "disc",
+   "spins": true,
+   "kept": [
+    480,
+    168,
+    0
+   ]
+  }
+ ]
+}

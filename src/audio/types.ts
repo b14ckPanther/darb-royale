@@ -41,5 +41,9 @@ export interface EngineState {
   rpm: number;
   throttle: number;
   speed: number;
+  /** Turbo boost 0..1 (whistle, and the diverter valve when the throttle shuts on boost). */
+  boost?: number;
+  /** Gear engaged, 1-based (a change up is heard as a crackle from the exhaust). */
+  gear?: number;
   position?: Vec3Like;
 }
