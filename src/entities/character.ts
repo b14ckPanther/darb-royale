@@ -105,6 +105,12 @@ const DEFAULT_MUZZLE = new THREE.Vector3(0, 0.03, -0.55);
 const HAND_GRIP_Q = new THREE.Quaternion().setFromRotationMatrix(
   new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)),
 ).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0)));
+/**
+ * Where a held object sits in the palm, in hand-bone space (from the rig's own metadata: `extras.rig.grip`).
+ * The right palm faces +X, the left one -X.
+ */
+const PALM_R = new THREE.Vector3(0.03, -0.0937, 0.0207);
+const PALM_L = new THREE.Vector3(-0.03, -0.0937, 0.0207);
 const HAND_FORE_Q = new THREE.Quaternion().setFromRotationMatrix(
   new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)),
 ).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, -0.9, 0)));
@@ -119,8 +125,18 @@ export class CharacterRig {
   readonly bones = {} as Record<BoneName, THREE.Bone>;
   readonly meshes: THREE.SkinnedMesh[] = [];
   readonly mixer: THREE.AnimationMixer;
-  /** Parent for the held weapon model; lives in world space under the rig's scene parent. */
+  /**
+   * Parent for the held weapon model. It is a child of the right-hand bone, so the weapon goes wherever that hand
+   * goes; the left hand is then brought to the weapon's fore-end with IK (see poseWeapon).
+   */
   readonly weaponMount = new THREE.Group();
+  /** Desired weapon pose in world space for the current frame (what the right hand is steered towards). */
+  private readonly wantPos = new THREE.Vector3();
+  private readonly wantQuat = new THREE.Quaternion();
+  private readonly armRestL = new THREE.Vector3();
+  private readonly armRestR = new THREE.Vector3();
+  /** Diagnostics for tests and the lab: palm-to-grip and palm-to-fore-end distances after the last update (metres). */
+  readonly holdError = { right: 0, left: 0 };
   private actions = new Map<string, THREE.AnimationAction>();
   private clips: Map<string, VanmClip>;
   private current = '';
@@ -140,6 +156,17 @@ export class CharacterRig {
   hold: HoldSpec | null = null;
   /** Muzzle position in weapon space. */
   muzzleLocal = DEFAULT_MUZZLE.clone();
+
+  /** Choose the weapon being held (null = unarmed) and seat it in the right hand. */
+  setHold(hold: HoldSpec | null, muzzle?: THREE.Vector3) {
+    this.hold = hold;
+    if (muzzle) this.muzzleLocal.copy(muzzle);
+    if (!hold) return;
+    // hand = weapon * [grip, HAND_GRIP_Q]  =>  weapon in hand space = inverse of that, with the grip in the palm
+    const m = this.weaponMount;
+    m.quaternion.copy(HAND_GRIP_Q).invert();
+    m.position.copy(PALM_R).sub(_v.copy(hold.grip).applyQuaternion(m.quaternion));
+  }
   /** World position of the weapon muzzle after the last update. */
   readonly muzzle = new THREE.Vector3();
   readonly headPos = new THREE.Vector3();
@@ -173,7 +200,11 @@ export class CharacterRig {
     }
     this.play('idle', 0);
     this.installDissolve();
-    this.weaponMount.matrixAutoUpdate = true;
+    this.armRestL.copy(this.bones.ArmL.position);
+    this.armRestR.copy(this.bones.ArmR.position);
+    this.weaponMount.name = 'weaponMount';
+    this.weaponMount.visible = false;
+    this.bones.HandR.add(this.weaponMount);
   }
 
   private play(name: string, fade = 0.18) {
@@ -253,8 +284,7 @@ export class CharacterRig {
   }
 
   setVisible(v: boolean) {
-    this.root.visible = v;
-    this.weaponMount.visible = v;
+    this.root.visible = v; // the weapon is part of the rig's hierarchy and follows
   }
 
   // ------------------------------------------------------------- update
@@ -318,6 +348,9 @@ export class CharacterRig {
     const act = this.actions.get(this.current);
     if (act) act.timeScale = timeScale;
     if (!this.lodFar || moving || this.current !== 'idle') this.mixer.update(dt);
+    // shoulders back to their rest sockets (poseWeapon may slide them to help a hand reach)
+    b.ArmL.position.copy(this.armRestL);
+    b.ArmR.position.copy(this.armRestR);
 
     // Footstep events from the gait cycle (two per loop).
     this.footstep = false;
@@ -345,7 +378,9 @@ export class CharacterRig {
     if (this.lodFar) {
       // Distant characters: skip procedural layers, just place the weapon roughly.
       this.root.updateMatrixWorld(true);
-      this.placeWeaponSimple(p);
+      this.headPos.setFromMatrixPosition(b.Head.matrixWorld);
+      if (this.hold && p.armed && !p.seated) this.poseWeapon(p, 1, true);
+      else { this.weaponMount.visible = false; this.muzzle.copy(this.headPos); }
       return;
     }
 
@@ -405,73 +440,95 @@ export class CharacterRig {
     return out.setFromEuler(_e.set(pitch, yaw, 0, 'YXZ'));
   }
 
-  private poseWeapon(p: PoseInput, combat: number) {
+  /**
+   * If `target` is further from the shoulder than the arm is long, slide the shoulder towards it (at most `maxSlide`)
+   * so the hand can arrive. A person does the same by rolling the shoulder forward; this rig has no clavicle to do it.
+   */
+  private reachAssist(arm: THREE.Bone, fore: THREE.Bone, hand: THREE.Bone, target: THREE.Vector3, maxSlide: number) {
+    arm.updateWorldMatrix(true, false);
+    const shoulder = _cK.setFromMatrixPosition(arm.matrixWorld);
+    const length = (fore.position.length() + hand.position.length()) * 0.985;
+    const dist = shoulder.distanceTo(target);
+    if (dist <= length) return;
+    const slide = Math.min(dist - length, maxSlide);
+    const dir = _cF.subVectors(target, shoulder).multiplyScalar(slide / dist);
+    arm.parent!.getWorldQuaternion(_cQ).invert();
+    arm.position.add(dir.applyQuaternion(_cQ));
+    arm.updateMatrixWorld(true);
+  }
+
+  /**
+   * Weapon handling. Order matters:
+   *   1. work out where the weapon should be this frame (shouldered / low ready / on the first-person camera);
+   *   2. steer the RIGHT HAND there with arm IK - the weapon is a child of that hand bone, so it follows the hand
+   *      exactly, including whenever the arm cannot quite reach;
+   *   3. bring the LEFT HAND to the weapon's fore-end with arm IK.
+   * `cheap` (distant characters) skips step 3.
+   */
+  private poseWeapon(p: PoseInput, combat: number, cheap = false) {
     const b = this.bones;
     const hold = this.hold!;
     const mount = this.weaponMount;
-    mount.visible = this.root.visible;
+    mount.visible = true;
     const aim = this.aimAmt;
     const sprintLower = p.sprint && p.speed > 5.5 && aim < 0.3 ? 1 : 0;
     this.bob = damp(this.bob, sprintLower, 10, p.dt);
     const low = (1 - aim) * (0.55 + 0.45 * this.bob);
 
+    // ---- 1. desired weapon pose
     // Orientation: aim direction, relaxed downward/inward when at low ready.
     const pitch = p.aimPitch * (1 - low * 0.6) - low * 0.5;
     const yaw = p.aimYaw + low * 0.42 + this.bob * 0.5;
-    const q = this.aimQuat(yaw, pitch, _q2);
-    const recoilQ = _q3.setFromAxisAngle(_v.set(1, 0, 0), p.recoil * 0.07);
-    q.multiply(recoilQ);
+    const q = this.aimQuat(yaw, pitch, this.wantQuat);
+    q.multiply(_q3.setFromAxisAngle(_v.set(1, 0, 0), p.recoil * 0.07));
     // Reload dip / heal lower
     const dip = p.reloadT > 0 ? Math.sin(p.reloadT * Math.PI) : p.healing ? 1 : 0;
     if (dip > 0) q.multiply(_q3.setFromEuler(_e.set(-0.5 * dip, 0.35 * dip, 0.5 * dip)));
-
-    let pos: THREE.Vector3;
+    const pos = this.wantPos;
     if (p.firstPerson && p.camPos && p.camQuat) {
-      // First person: the weapon hangs off the camera so it always lines up with the crosshair.
+      // First person: the weapon is held relative to the camera so it always lines up with the crosshair.
       const cq = _q.copy(p.camQuat);
       const off = _v2.copy(hold.fpOffset);
       off.x += low * 0.05; off.y -= low * 0.09 + dip * 0.16; off.z += p.recoil * 0.05;
-      pos = _v3.copy(p.camPos).add(off.applyQuaternion(cq));
+      pos.copy(p.camPos).add(off.applyQuaternion(cq));
       q.copy(cq).multiply(_q3.setFromEuler(_e.set(-low * 0.32 - dip * 0.5 + p.recoil * 0.05, low * 0.3 + dip * 0.3, dip * 0.4)));
     } else {
-      const chest = _v3.setFromMatrixPosition(b.Chest.matrixWorld);
+      pos.setFromMatrixPosition(b.Chest.matrixWorld);
       const off = _v2.copy(hold.aimOffset);
       off.y -= low * 0.2 + dip * 0.1; off.z += low * 0.04 + p.recoil * 0.035; off.x -= low * 0.03;
       // anchor uses yaw only so the gun does not swing wildly with spine animation
-      pos = chest.add(off.applyQuaternion(this.aimQuat(p.aimYaw, p.aimPitch * 0.75 * (1 - low * 0.5), _q)));
+      pos.add(off.applyQuaternion(this.aimQuat(p.aimYaw, p.aimPitch * 0.75 * (1 - low * 0.5), _q)));
       pos.y += 0.1;
     }
-    mount.position.copy(pos);
-    mount.quaternion.copy(q);
-    mount.updateMatrixWorld(true);
 
-    // Hands: right on the grip, left on the fore-end.
-    const gripW = _v.copy(hold.grip).applyMatrix4(mount.matrixWorld);
-    const foreW = _v2.copy(hold.fore).applyMatrix4(mount.matrixWorld);
+    // ---- 2. right hand: wrist position and rotation that put the palm on the grip of that pose
+    const handQ = _q.copy(q).multiply(HAND_GRIP_Q);
+    const wrist = _v.copy(hold.grip).applyQuaternion(q).add(pos).sub(_v2.copy(PALM_R).applyQuaternion(handQ));
     const rightDir = _v4.set(1, 0, 0).applyAxisAngle(UP, p.aimYaw);
     const poleR = _v3.set(0, -1, 0).addScaledVector(rightDir, 0.6).normalize();
-    solveTwoBone(b.ArmR, b.ForeArmR, b.HandR, gripW, poleR, combat);
-    const poleL = _v3.set(0, -1, 0).addScaledVector(rightDir, -0.5).normalize();
-    solveTwoBone(b.ArmL, b.ForeArmL, b.HandL, foreW, poleL, combat);
-    // Wrists follow the weapon: fingers along the barrel, thumbs up, palms towards the weapon.
-    if (combat > 0.5) {
-      setWorldQuaternion(b.HandR, _q3.copy(mount.quaternion).multiply(HAND_GRIP_Q));
-      setWorldQuaternion(b.HandL, _q3.copy(mount.quaternion).multiply(HAND_FORE_Q));
-    }
-    this.muzzle.copy(this.muzzleLocal).applyMatrix4(mount.matrixWorld);
-  }
+    const maxSlide = (p.firstPerson ? 0.45 : 0.07) * combat;
+    this.reachAssist(b.ArmR, b.ForeArmR, b.HandR, wrist, maxSlide);
+    solveTwoBone(b.ArmR, b.ForeArmR, b.HandR, wrist, poleR, combat);
+    b.HandR.getWorldQuaternion(_q3);
+    setWorldQuaternion(b.HandR, _q3.slerp(handQ, combat));
+    b.HandR.updateMatrixWorld(true); // carries the weapon with it
 
-  private placeWeaponSimple(p: PoseInput) {
-    const mount = this.weaponMount;
-    if (!this.hold || !p.armed) { mount.visible = false; this.muzzle.copy(this.root.position).y += 1.4; return; }
-    mount.visible = this.root.visible;
-    const pos = _v.setFromMatrixPosition(this.bones.Chest.matrixWorld);
-    pos.add(_v2.copy(this.hold.aimOffset).applyQuaternion(this.aimQuat(p.aimYaw, p.aimPitch * 0.7, _q)));
-    mount.position.copy(pos);
-    mount.quaternion.copy(this.aimQuat(p.aimYaw, p.aimPitch, _q));
-    mount.updateMatrixWorld(true);
+    // ---- 3. left hand onto the fore-end of the weapon as it actually ended up
+    if (!cheap) {
+      const foreW = _v.copy(hold.fore).applyMatrix4(mount.matrixWorld);
+      const mountQ = mount.getWorldQuaternion(_q2);
+      const leftQ = _q.copy(mountQ).multiply(HAND_FORE_Q);
+      const wristL = _v2.copy(foreW).sub(_cP.copy(PALM_L).applyQuaternion(leftQ));
+      const poleL = _v3.set(0, -1, 0).addScaledVector(rightDir, -0.5).normalize();
+      this.reachAssist(b.ArmL, b.ForeArmL, b.HandL, wristL, maxSlide);
+      solveTwoBone(b.ArmL, b.ForeArmL, b.HandL, wristL, poleL, combat);
+      b.HandL.getWorldQuaternion(_q3);
+      setWorldQuaternion(b.HandL, _q3.slerp(leftQ, combat));
+      b.HandL.updateMatrixWorld(true);
+      this.holdError.left = _cK.copy(PALM_L).applyMatrix4(b.HandL.matrixWorld).distanceTo(foreW);
+    }
+    this.holdError.right = _cK.copy(PALM_R).applyMatrix4(b.HandR.matrixWorld).distanceTo(_cP.copy(hold.grip).applyMatrix4(mount.matrixWorld));
     this.muzzle.copy(this.muzzleLocal).applyMatrix4(mount.matrixWorld);
-    this.headPos.setFromMatrixPosition(this.bones.Head.matrixWorld);
   }
 
   // ------------------------------------------------------------- procedural crouch
@@ -580,7 +637,6 @@ export class CharacterRig {
   dispose() {
     this.mixer.stopAllAction();
     this.root.removeFromParent();
-    this.weaponMount.removeFromParent();
     for (const sm of this.meshes) {
       const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
       for (const m of mats) m.dispose();
