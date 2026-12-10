@@ -1,0 +1,31 @@
+{
+  "name": "darb-royale",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc",
+    "test:walls": "node tests/wall-test.mjs --self-check",
+    "test:play": "node tests/autoplay.mjs",
+    "inspect:canvas": "node scripts/inspect-threejs-canvas.mjs",
+    "test": "node tests/run-all.mjs",
+    "test:perf": "node tests/perf-test.mjs high",
+    "test:building": "node tests/building-check.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "@types/node": "^25.9.0",
+    "@types/three": "^0.187.0",
+    "pngjs": "^7.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.13"
+  }
+}

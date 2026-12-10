@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "ms": 40064,
+  "solids": 476,
+  "targets": 473,
+  "buildings": 8,
+  "props": 464,
+  "colliders": 5498,
+  "parts": 7125,
+  "surfaceDetails": 1627,
+  "orphanMeshes": 0,
+  "visualTriangles": 170791,
+  "visualMeshes": 244,
+  "driveTested": true,
+  "counts": {
+    "walkRuns": 10216,
+    "walkSteps": 1448688,
+    "shots": 42640,
+    "shotEdgeRetests": 31,
+    "driveRuns": 1508,
+    "driveSteps": 256360,
+    "skippedStarts": 84,
+    "controllerRejects": 0,
+    "driveSkipped": 444,
+    "driveDistance": 10565.463666882146
+  },
+  "sabotaged": [],
+  "failureCount": 0,
+  "byType": {},
+  "failures": [],
+  "trace": []
+}

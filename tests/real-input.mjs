@@ -1,0 +1,61 @@
+// Real mouse + keyboard through the page (no scripted intents): menu -> drop -> play -> pause -> death -> restart.
+import { launch, openGame } from './lib.mjs';
+const { browser, page, errors } = await launch({ fullBrowser: true });
+await openGame(page);
+await page.waitForTimeout(1500);
+const st = () => page.evaluate(() => { const g = window.__DARB__.game, d = window.__THREE_GAME_DIAGNOSTICS__; return { phase: g.phase, locked: !!document.pointerLockElement, paused: g.paused, menu: window.__DARB__.menus.visible, p: d.player, yaw: +g.cam.yaw.toFixed(3), alive: d.alive }; });
+const out = {};
+out.menu = (await st()).menu;
+await page.click('.start .cta');
+await page.waitForTimeout(600);
+out.afterClick = await st();
+// steer during the drop with real keys
+await page.keyboard.down('KeyW');
+const yaw0 = (await st()).yaw;
+await page.mouse.move(700, 450); await page.mouse.move(820, 450, { steps: 6 });
+await page.waitForTimeout(200);
+out.mouseTurned = Math.abs((await st()).yaw - yaw0) > 0.01;
+await page.waitForFunction(() => window.__DARB__.game.phase === 'play', null, { timeout: 40000 });
+await page.keyboard.up('KeyW');
+out.landed = await st();
+// test setup only: put a carbine + ammo right in front of the player
+await page.evaluate(async () => { const g = window.__DARB__.game; const { makeWeapon } = window.__DARB__.api; const p = g.player; const f = { x: -Math.sin(g.cam.yaw), z: -Math.cos(g.cam.yaw) };
+  const pos = p.pos.clone(); pos.x += f.x * 2.2; pos.z += f.z * 2.2; pos.y = g.physics.groundY(pos.x, pos.z, pos.y + 1) + 0.02;
+  g.loot.spawn({ kind: 'weapon', weapon: makeWeapon('carbine') }, pos); g.loot.spawn({ kind: 'ammo', type: 'cell', amount: 60 }, pos.clone()); g.invulnerable = true; });
+await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
+out.pickedUp = (await st()).p.weapons;
+await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+out.afterFire = (await st()).p;
+await page.keyboard.press('KeyR'); await page.waitForTimeout(2200);
+out.afterReloadMag = (await st()).p.mag;
+await page.keyboard.press('KeyV'); await page.waitForTimeout(300); out.firstPerson = (await st()).p.firstPerson;
+await page.keyboard.press('KeyV');
+await page.keyboard.press('KeyC'); await page.waitForTimeout(300); out.crouched = (await st()).p.crouched;
+await page.keyboard.press('Space'); await page.waitForTimeout(180); out.jumping = !(await st()).p.grounded;
+await page.waitForTimeout(700);
+await page.keyboard.down('ShiftLeft'); await page.keyboard.down('KeyW'); await page.waitForTimeout(900); out.sprintSpeed = (await st()).p.speed; await page.keyboard.up('KeyW'); await page.keyboard.up('ShiftLeft');
+await page.mouse.down({ button: 'right' }); await page.waitForTimeout(400); out.aim = await page.evaluate(() => +window.__DARB__.game.cam.aim.toFixed(2)); await page.mouse.up({ button: 'right' });
+await page.keyboard.press('KeyP'); await page.waitForTimeout(300); out.paused = await st();
+await page.screenshot({ path: 'artifacts/shots/p3-pause.png' });
+await page.click('.pause .cta'); await page.waitForTimeout(400); out.resumed = await st();
+// lose, then restart with Enter
+await page.evaluate(() => { const g = window.__DARB__.game; g.invulnerable = false; g.combat.damage(g.player, 999, g.match.bots.find((b) => b.alive), { cause: 'weapon', weapon: 'Pulse Carbine' }); });
+// the final-elimination replay plays first; a key press skips it
+await page.waitForFunction(() => window.__DARB__.game.replay.active || window.__DARB__.menus.visible === 'end', null, { timeout: 8000 });
+out.replayShown = await page.evaluate(() => window.__DARB__.game.replay.active);
+await page.waitForTimeout(1200);
+await page.keyboard.press('Space');
+await page.waitForFunction(() => window.__DARB__.menus.visible === 'end', null, { timeout: 8000 });
+out.end = await st();
+await page.screenshot({ path: 'artifacts/shots/p3-defeat-real.png' });
+const t0 = Date.now();
+await page.keyboard.press('Enter');
+await page.waitForFunction(() => window.__DARB__.game.phase === 'drop', null, { timeout: 5000 });
+out.restartMs = Date.now() - t0;
+out.afterRestart = await st();
+console.log(JSON.stringify(out));
+const okAll = out.afterClick.locked && out.mouseTurned && out.pickedUp[0] === 'carbine' && out.afterFire.shotsFired > 0 && out.firstPerson && out.crouched && out.jumping && out.sprintSpeed > 7 && out.aim > 0.8 && out.paused.paused && !out.resumed.paused && out.end.menu === 'end' && out.afterRestart.phase === 'drop' && !errors.length;
+console.log(okAll ? `real-input: PASS (restart in ${out.restartMs} ms)` : 'real-input: FAIL');
+process.exitCode = okAll ? 0 : 1;
+if (errors.length) console.log('ERRORS:', errors.slice(0, 10).join('\n'));
+await browser.close();
