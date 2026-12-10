@@ -1,0 +1,20 @@
+// Toyota checks: enter, accelerate, brake, turn, reverse, exit. Prints measurements and fails on regressions.
+import { readFileSync } from 'node:fs';
+import { launch, openGame } from './lib.mjs';
+const { browser, page, errors } = await launch();
+await openGame(page, '?test=1');
+const r = await page.evaluate(readFileSync('tests/drive-scenario.js', 'utf8'));
+console.log(JSON.stringify(r, null, 1).replace(/\n\s+/g, ' '));
+const bad = [];
+if (!r.entered) bad.push('could not enter');
+if (r.rest.onGround !== 4 || r.rest.up < 0.98) bad.push('does not rest on four wheels');
+if (!(r.accel.t50 > 1.5 && r.accel.t50 < 5)) bad.push(`0-50 km/h in ${r.accel.t50}s`);
+if (Math.abs(r.accel.drift) > 1.5) bad.push('does not track straight');
+if (!(r.brake.metres < 40)) bad.push(`braking distance ${r.brake.metres} m`);
+if (!(Math.abs(r.turn.yawChangeDeg) > 40) || r.turn.up < 0.9) bad.push('does not turn / rolls over');
+if (!(r.reverseKmh < -8)) bad.push('does not reverse');
+if (r.exited.inCar || !r.exited.grounded) bad.push('exit failed');
+if (errors.length) bad.push('browser errors: ' + errors.slice(0, 3).join(' | '));
+console.log(bad.length ? `drive test: FAIL — ${bad.join('; ')}` : 'drive test: PASS');
+await browser.close();
+process.exit(bad.length ? 1 : 0);
