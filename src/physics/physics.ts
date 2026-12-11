@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d';
 import * as THREE from 'three';
 
 export { RAPIER };
@@ -107,7 +107,6 @@ export class Physics {
   stepCount = 0;
 
   static async create(): Promise<Physics> {
-    await RAPIER.init();
     const p = new Physics();
     p.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     p.world.timestep = p.fixedDt;
